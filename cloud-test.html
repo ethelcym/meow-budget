@@ -299,9 +299,9 @@ async function pullCloudState(){
  else {const {error:writeError}=await cloudClient.from('app_state').insert({household_id:householdId,state:S,updated_by:cloudUser.id});if(writeError)throw writeError;const {data:created,error:readError}=await cloudClient.from('app_state').select('revision').eq('household_id',householdId).single();if(readError)throw readError;cloudRevision=Number(created.revision)||1;cloudLocalDirty=false;cloudConflict=false}
 }
 function scheduleCloudSave(){
- if(!cloudClient||!cloudUser||!householdId||cloudConflict)return;
+ if(!cloudClient||!cloudUser||!householdId||cloudConflict||!cloudLocalDirty)return;
  clearTimeout(cloudTimer);cloudTimer=setTimeout(async()=>{
-  if(cloudConflict)return;
+  if(cloudConflict||!cloudLocalDirty||!cloudClient||!cloudUser||!householdId)return;
   if(cloudBusy){cloudSaveQueued=true;return}
   cloudBusy=true;cloudSaveQueued=false;
   const snapshot=JSON.stringify(S),expectedRevision=cloudRevision;
