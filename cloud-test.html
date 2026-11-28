@@ -290,11 +290,11 @@ async function joinHousehold(){
 }
 function pendingKey(){return K+':pending:'+cloudUser.id+':'+householdId}
 function persistPending(){if(!cloudUser||!householdId)return;if(cloudLocalDirty)localStorage.setItem(pendingKey(),JSON.stringify({state:S,revision:cloudRevision}));else localStorage.removeItem(pendingKey())}
-function recoverPending(raw,remoteRevision){if(!raw)return null;const p=JSON.parse(raw);if(!Number.isInteger(p.revision)||p.revision<1)throw Error('本機版本無效，請先備份');return {state:normalizeState(p.state),revision:p.revision,conflict:p.revision!==remoteRevision}}
+function recoverPending(raw,remoteRevision,remoteState){if(!raw)return null;const p=JSON.parse(raw);if(!Number.isInteger(p.revision)||p.revision<1)throw Error('本機版本無效，請先備份');const state=normalizeState(p.state);if(remoteState&&remoteRevision>=p.revision&&JSON.stringify(state)===JSON.stringify(normalizeState(remoteState)))return {state,revision:remoteRevision,acknowledged:true,conflict:false};return {state,revision:p.revision,conflict:p.revision!==remoteRevision}}
 async function pullCloudState(){
  const {data,error}=await cloudClient.from('app_state').select('state,revision').eq('household_id',householdId).maybeSingle();
  if(error)throw error;
- if(data&&data.state){const pending=recoverPending(localStorage.getItem(pendingKey()),Number(data.revision));if(pending){S=pending.state;cloudRevision=pending.revision;cloudLocalDirty=true;cloudConflict=pending.conflict;if(!cloudConflict)scheduleCloudSave();return}S=normalizeState(data.state);cloudRevision=Number(data.revision)||1;localStorage.setItem(K,JSON.stringify(S));cloudLocalDirty=false;cloudConflict=false}
+ if(data&&data.state){const pending=recoverPending(localStorage.getItem(pendingKey()),Number(data.revision),data.state);if(pending?.acknowledged){S=pending.state;cloudRevision=pending.revision;cloudLocalDirty=false;cloudConflict=false;localStorage.setItem(K,JSON.stringify(S));persistPending();return}if(pending){S=pending.state;cloudRevision=pending.revision;cloudLocalDirty=true;cloudConflict=pending.conflict;if(!cloudConflict)scheduleCloudSave();return}S=normalizeState(data.state);cloudRevision=Number(data.revision)||1;localStorage.setItem(K,JSON.stringify(S));cloudLocalDirty=false;cloudConflict=false}
  else {const {error:writeError}=await cloudClient.from('app_state').insert({household_id:householdId,state:S,updated_by:cloudUser.id});if(writeError)throw writeError;const {data:created,error:readError}=await cloudClient.from('app_state').select('revision').eq('household_id',householdId).single();if(readError)throw readError;cloudRevision=Number(created.revision)||1;cloudLocalDirty=false;cloudConflict=false}
 }
 function scheduleCloudSave(){
@@ -361,7 +361,7 @@ function subscribeCloud(){
     try{
      const incomingState=normalizeState(payload.new.state);
      if(JSON.stringify(incomingState)===JSON.stringify(S)){
-      cloudRevision=incomingRevision||cloudRevision;
+      // The RPC response owns revision advancement while a save is in flight.
       return;
      }
     }catch(e){console.error('雲端資料格式不正確',e)}
