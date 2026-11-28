@@ -252,7 +252,7 @@ async function onSignedIn(user){
   householdId=members[0].household_id;
   await pullCloudState();
   subscribeCloud();
-  setCloudStatus('雲端已同步 · '+user.email);
+  setCloudStatus(cloudConflict?'本機未同步資料已保留；請先下載備份處理衝突':cloudLocalDirty?'本機修改等待同步':'雲端已同步 · '+user.email,!cloudConflict&&!cloudLocalDirty);
   render();
  }catch(e){setCloudStatus('同步失敗：'+e.message,false);toast('雲端同步失敗，請檢查設定及網絡',true)}
 }
@@ -287,10 +287,13 @@ async function joinHousehold(){
   hideAuth();subscribeCloud();setCloudStatus('已加入共用帳本並同步');render();
  }catch(e){authMessage('加入失敗：'+e.message)}
 }
+function pendingKey(){return K+':pending:'+cloudUser.id+':'+householdId}
+function persistPending(){if(!cloudUser||!householdId)return;if(cloudLocalDirty)localStorage.setItem(pendingKey(),JSON.stringify({state:S,revision:cloudRevision}));else localStorage.removeItem(pendingKey())}
+function recoverPending(raw,remoteRevision){if(!raw)return null;const p=JSON.parse(raw);if(!Number.isInteger(p.revision)||p.revision<1)throw Error('本機版本無效，請先備份');return {state:normalizeState(p.state),revision:p.revision,conflict:p.revision!==remoteRevision}}
 async function pullCloudState(){
  const {data,error}=await cloudClient.from('app_state').select('state,revision').eq('household_id',householdId).maybeSingle();
  if(error)throw error;
- if(data&&data.state){S=normalizeState(data.state);cloudRevision=Number(data.revision)||1;localStorage.setItem(K,JSON.stringify(S));cloudLocalDirty=false;cloudConflict=false}
+ if(data&&data.state){const pending=recoverPending(localStorage.getItem(pendingKey()),Number(data.revision));if(pending){S=pending.state;cloudRevision=pending.revision;cloudLocalDirty=true;cloudConflict=pending.conflict;if(!cloudConflict)scheduleCloudSave();return}S=normalizeState(data.state);cloudRevision=Number(data.revision)||1;localStorage.setItem(K,JSON.stringify(S));cloudLocalDirty=false;cloudConflict=false}
  else {const {error:writeError}=await cloudClient.from('app_state').insert({household_id:householdId,state:S,updated_by:cloudUser.id});if(writeError)throw writeError;const {data:created,error:readError}=await cloudClient.from('app_state').select('revision').eq('household_id',householdId).single();if(readError)throw readError;cloudRevision=Number(created.revision)||1;cloudLocalDirty=false;cloudConflict=false}
 }
 function scheduleCloudSave(){
@@ -313,8 +316,8 @@ function scheduleCloudSave(){
     throw error;
    }
    cloudRevision=Number(data);
-   if(JSON.stringify(S)===snapshot){cloudLocalDirty=false;setCloudStatus('雲端已同步 · '+new Date().toLocaleTimeString('zh-HK',{hour:'2-digit',minute:'2-digit'}))}
-   else{cloudLocalDirty=true;cloudSaveQueued=true}
+   if(JSON.stringify(S)===snapshot){cloudLocalDirty=false;persistPending();setCloudStatus('雲端已同步 · '+new Date().toLocaleTimeString('zh-HK',{hour:'2-digit',minute:'2-digit'}))}
+   else{cloudLocalDirty=true;persistPending();cloudSaveQueued=true}
   }catch(e){cloudLocalDirty=true;setCloudStatus('雲端同步失敗；本機仍有暫存。請勿清除網站資料。',false);console.error(e)}
   finally{cloudBusy=false;if(cloudSaveQueued&&!cloudConflict){cloudSaveQueued=false;scheduleCloudSave()}}
  },700);
@@ -377,7 +380,7 @@ async function signOutCloud(){
  await cloudClient.auth.signOut();cloudUser=null;householdId=null;loadMyRole();showAuth();
 }
 function save(){
- try{localStorage.setItem(K,JSON.stringify(S));if(cloudClient&&cloudUser&&householdId)cloudLocalDirty=true;scheduleCloudSave();return true}
+ try{localStorage.setItem(K,JSON.stringify(S));if(cloudClient&&cloudUser&&householdId){cloudLocalDirty=true;persistPending()}scheduleCloudSave();return true}
  catch(e){toast('儲存失敗：瀏覽器儲存空間可能不足，請先匯出備份',true);return false}
 }
 const U={tab:'records',type:'expense',group:'Mrs Meow',payer:'Mrs Meow',splitMode:'equal',shareMrs:0,shareMr:0,saving:false,cat:null,sub:null,editId:null,bGroup:'Mrs Meow',rGroup:'合計',month:ld().slice(0,7),limit:50};
