@@ -294,6 +294,7 @@ function recoverPending(raw,remoteRevision,remoteState){if(!raw)return null;cons
 async function pullCloudState(){
  const {data,error}=await cloudClient.from('app_state').select('state,revision').eq('household_id',householdId).maybeSingle();
  if(error)throw error;
+ if(!data?.state&&localStorage.getItem(pendingKey()))throw Error('雲端帳本不存在或無法讀取；本機未同步資料已保留，禁止自動建立帳本。');
  if(data&&data.state){const pending=recoverPending(localStorage.getItem(pendingKey()),Number(data.revision),data.state);if(pending?.acknowledged){S=pending.state;cloudRevision=pending.revision;cloudLocalDirty=false;cloudConflict=false;localStorage.setItem(K,JSON.stringify(S));persistPending();return}if(pending){S=pending.state;cloudRevision=pending.revision;cloudLocalDirty=true;cloudConflict=pending.conflict;if(!cloudConflict)scheduleCloudSave();return}S=normalizeState(data.state);cloudRevision=Number(data.revision)||1;localStorage.setItem(K,JSON.stringify(S));cloudLocalDirty=false;cloudConflict=false}
  else {const {error:writeError}=await cloudClient.from('app_state').insert({household_id:householdId,state:S,updated_by:cloudUser.id});if(writeError)throw writeError;const {data:created,error:readError}=await cloudClient.from('app_state').select('revision').eq('household_id',householdId).single();if(readError)throw readError;cloudRevision=Number(created.revision)||1;cloudLocalDirty=false;cloudConflict=false}
 }
@@ -375,8 +376,8 @@ function subscribeCloud(){
 }
 async function signOutCloud(){
  if(!cloudClient)return;
- if(cloudPollTimer){clearInterval(cloudPollTimer);cloudPollTimer=null;}
  if(!confirm('確定登出？未同步資料請先確認已備份。'))return;
+ if(cloudPollTimer){clearInterval(cloudPollTimer);cloudPollTimer=null;}
  if(cloudChannel)await cloudClient.removeChannel(cloudChannel);
  await cloudClient.auth.signOut();cloudUser=null;householdId=null;loadMyRole();showAuth();
 }
