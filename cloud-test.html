@@ -66,7 +66,7 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
       <div id="add-warn" class="space-y-2"></div>
       <div id="type-seg" class="grid grid-cols-2 bg-slate-100 p-1 rounded-2xl"></div>
       <div class="bg-slate-50 p-4 rounded-3xl border border-slate-100 space-y-3">
-        <div><label for="tx-amount" class="text-xs font-semibold text-slate-500">金額 ($)</label><input type="number" inputmode="decimal" min="0.01" step="0.1" id="tx-amount" placeholder="0.00" class="w-full bg-white border border-slate-200 rounded-2xl py-3 px-4 text-2xl font-bold focus:outline-none focus:border-brand-600"></div>
+        <div><label for="tx-amount" class="text-xs font-semibold text-slate-500">金額 ($)</label><input type="text" inputmode="text" id="tx-amount" placeholder="0.00" class="w-full bg-white border border-slate-200 rounded-2xl py-3 px-4 text-2xl font-bold focus:outline-none focus:border-brand-600"></div>
         <div id="edit-note" class="hidden text-xs bg-amber-50 text-amber-800 rounded-xl p-2 flex justify-between"><span>✏️ 編輯中</span><button type="button" onclick="cancelEdit()" class="font-bold underline">取消</button></div>
         <div><label class="text-xs font-semibold text-slate-500">帳目歸屬</label><div id="group-seg" class="grid grid-cols-3 gap-2 mt-1"></div></div>
         <div id="payer-box" class="hidden"><label class="text-xs font-semibold text-slate-500">💳 實際付款人（用嚟結算）</label><div id="payer-seg" class="grid grid-cols-2 gap-2 mt-1"></div></div>
@@ -142,7 +142,7 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
       <div class="bg-white p-4 rounded-3xl border border-slate-100 shadow-sm space-y-2"><div class="font-bold text-sm">💾 備份 / 匯入 / 匯出</div>
         <p class="text-[11px] text-slate-500">資料暫存喺呢部裝置嘅瀏覽器；清除網站資料或換裝置前，請先備份。</p>
         <textarea id="bk" rows="5" class="w-full bg-slate-50 border border-slate-200 rounded-xl p-2 text-[11px] font-mono" placeholder="備份內容會顯示喺度，複製後自行保存；要匯入就貼上 JSON 再撳匯入"></textarea>
-        <div class="grid grid-cols-3 gap-2 text-xs font-bold"><button type="button" onclick="showBackup()" class="py-2 rounded-xl bg-brand-50 text-brand-700 border border-brand-200">備份 JSON</button><button type="button" onclick="showCSV()" class="py-2 rounded-xl bg-brand-50 text-brand-700 border border-brand-200">CSV</button><button type="button" onclick="importBackup()" class="py-2 rounded-xl bg-slate-800 text-white">匯入</button></div>
+        <div class="grid grid-cols-3 gap-2 text-xs font-bold"><button type="button" onclick="downloadBackup()" class="py-2 rounded-xl bg-brand-50 text-brand-700 border border-brand-200">下載 JSON</button><button type="button" onclick="showCSV()" class="py-2 rounded-xl bg-brand-50 text-brand-700 border border-brand-200">CSV</button><button type="button" onclick="importBackup()" class="py-2 rounded-xl bg-slate-800 text-white">匯入</button></div>
       </div>
       <button type="button" onclick="resetAll()" class="w-full py-2.5 bg-red-50 text-red-600 font-bold text-xs rounded-xl border border-red-200">↺ 重置範例數據</button>
     </section>
@@ -380,7 +380,7 @@ function save(){
  try{localStorage.setItem(K,JSON.stringify(S));if(cloudClient&&cloudUser&&householdId)cloudLocalDirty=true;scheduleCloudSave();return true}
  catch(e){toast('儲存失敗：瀏覽器儲存空間可能不足，請先匯出備份',true);return false}
 }
-const U={tab:'add',type:'expense',group:'Mrs Meow',payer:'Mrs Meow',splitMode:'equal',shareMrs:0,shareMr:0,saving:false,cat:null,sub:null,editId:null,bGroup:'Mrs Meow',rGroup:'合計',month:ld().slice(0,7),limit:50};
+const U={tab:'records',type:'expense',group:'Mrs Meow',payer:'Mrs Meow',splitMode:'equal',shareMrs:0,shareMr:0,saving:false,cat:null,sub:null,editId:null,bGroup:'Mrs Meow',rGroup:'合計',month:ld().slice(0,7),limit:50};
 const ROLE_KEY='meow_cloud_test_personal_role_';
 let myRole='Mrs Meow';
 function roleKey(){return ROLE_KEY+(cloudUser?.id||'local')}
@@ -449,7 +449,7 @@ function cancelEdit(){resetForm();renderAdd()}
 function submitTx(){
  const repeatEnabled=!U.editId&&$('tx-repeat').checked;
  const repeatFrequency=$('tx-repeat-frequency').value,repeatEnd=$('tx-repeat-end').value;
- const amount=Number($('tx-amount').value),date=$('tx-date').value||ld(),note=$('tx-note').value.trim();
+ const amount=parseAmount($('tx-amount').value),date=$('tx-date').value||ld(),note=$('tx-note').value.trim();
  if(!Number.isFinite(amount)||amount<=0)return toast('請輸入大於 0 嘅有效金額！',true);
  if(!U.cat||!cat(U.cat)||cat(U.cat).archived)return toast('請選擇有效分類！',true);
  if(!date||!/^\d{4}-\d{2}-\d{2}$/.test(date))return toast('請選擇有效日期！',true);
@@ -678,6 +678,8 @@ function delCat(id){
  if(used){if(!confirm('已有交易紀錄使用此分類，唔可以刪除。改為「封存」？（舊紀錄保留，唔再顯示喺記帳選項）'))return;c.archived=true;if(save()){toast('已封存');renderSettings()}return}
  if(!confirm('確定刪除此分類？'))return;S.cats=S.cats.filter(x=>x.id!==id);Object.values(S.budgets).forEach(b=>{if(b)delete b[id]});if(save()){toast('分類已刪除');renderSettings()}
 }
+function parseAmount(raw){const s=String(raw).replace(/\s/g,'').replace(/×/g,'*').replace(/÷/g,'/');if(!/^\d+(?:\.\d+)?(?:[+*/-]\d+(?:\.\d+)?)*$/.test(s))return NaN;const tokens=s.match(/\d+(?:\.\d+)?|[+*/-]/g);let total=0,term=Number(tokens[0]),sign=1;for(let i=1;i<tokens.length;i+=2){const op=tokens[i],v=Number(tokens[i+1]);if(op==='*')term*=v;else if(op==='/')term/=v;else{total+=sign*term;term=v;sign=op==='+'?1:-1}}const result=total+sign*term;return Number.isFinite(result)?Math.round(result*100)/100:NaN}
+function downloadBackup(){const blob=new Blob([JSON.stringify(S,null,2)],{type:"application/json"});const url=URL.createObjectURL(blob);const a=document.createElement("a");a.href=url;a.download="meow-test-"+ld()+".json";document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);showBackup()}
 function showBackup(){$('bk').value=JSON.stringify(S,null,2);$('bk').focus();$('bk').select();toast('備份已生成，請複製並保存')}
 function csvCell(v){let s=String(v??'');if(/^[\s\u0000-\u001f]*[=+\-@]/.test(s))s="'"+s;return '"'+s.replace(/"/g,'""')+'"'}
 function showCSV(){
