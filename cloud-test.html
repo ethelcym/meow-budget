@@ -299,6 +299,11 @@ async function pullCloudState(){
  if(data&&data.state){const pending=recoverPending(localStorage.getItem(pendingKey()),Number(data.revision),data.state);if(pending?.acknowledged){S=pending.state;cloudRevision=pending.revision;cloudLocalDirty=false;cloudConflict=false;localStorage.setItem(K,JSON.stringify(S));persistPending();return}if(pending){S=pending.state;cloudRevision=pending.revision;cloudLocalDirty=true;cloudConflict=pending.conflict;if(!cloudConflict)scheduleCloudSave();return}S=normalizeState(data.state);cloudRevision=Number(data.revision)||1;localStorage.setItem(K,JSON.stringify(S));cloudLocalDirty=false;cloudConflict=false}
  else {const {error:writeError}=await cloudClient.from('app_state').insert({household_id:householdId,state:S,updated_by:cloudUser.id});if(writeError)throw writeError;const {data:created,error:readError}=await cloudClient.from('app_state').select('revision').eq('household_id',householdId).single();if(readError)throw readError;cloudRevision=Number(created.revision)||1;cloudLocalDirty=false;cloudConflict=false}
 }
+async function verifyWriteMembership(client,userId,bookId){
+ const {data,error}=await client.from('household_members').select('household_id').eq('user_id',userId).eq('household_id',bookId).maybeSingle();
+ if(error)throw error;
+ return data?.household_id===bookId;
+}
 function scheduleCloudSave(){
  if(!cloudClient||!cloudUser||!householdId||cloudConflict||!cloudLocalDirty)return;
  clearTimeout(cloudTimer);cloudTimer=setTimeout(async()=>{
@@ -306,9 +311,14 @@ function scheduleCloudSave(){
   if(cloudBusy){cloudSaveQueued=true;return}
   cloudBusy=true;cloudSaveQueued=false;
   const snapshot=JSON.stringify(S),expectedRevision=cloudRevision;
+  const writeUser=cloudUser.id,writeBook=householdId,writeClient=cloudClient;
   try{
    if(!Number.isInteger(expectedRevision)||expectedRevision<1)throw new Error('雲端版本尚未載入，已停止寫入以保護資料。請重新整理後再試。');
-   const {data,error}=await cloudClient.rpc('save_app_state',{p_household_id:householdId,p_expected_revision:expectedRevision,p_state:JSON.parse(snapshot)});
+   const member=await verifyWriteMembership(writeClient,writeUser,writeBook);
+   if(cloudUser?.id!==writeUser||householdId!==writeBook||cloudClient!==writeClient||cloudRevision!==expectedRevision||cloudConflict)return;
+   if(!member){cloudConflict=true;setCloudStatus('帳本身份已變更，未同步資料已保留；請先備份。',false);return}
+   const {data,error}=await writeClient.rpc('save_app_state',{p_household_id:writeBook,p_expected_revision:expectedRevision,p_state:JSON.parse(snapshot)});
+   if(cloudUser?.id!==writeUser||householdId!==writeBook||cloudClient!==writeClient)return;
    if(error){
     const message=String(error.message||error);
     if(/REVISION_CONFLICT|版本衝突|STALE_REVISION/i.test(message)){
