@@ -252,6 +252,7 @@ async function onSignedIn(user){
   if(!members||!members.length){setCloudStatus('已登入；請建立帳本或輸入邀請碼加入',false);$('auth-gate').classList.remove('hidden');return}
   householdId=members[0].household_id;
   await pullCloudState();
+  if(!cloudLocalDirty&&!cloudConflict)cacheConfirmedSnapshot();
   hideAuth();
   subscribeCloud();
   setCloudStatus(cloudConflict?'本機未同步資料已保留；請先下載備份處理衝突':cloudLocalDirty?'本機修改等待同步':'雲端已同步 · '+user.email,!cloudConflict&&!cloudLocalDirty);
@@ -269,7 +270,7 @@ async function createHousehold(){
   const {data:createdState,error:revisionError}=await cloudClient.from('app_state').select('revision').eq('household_id',householdId).single();
   if(revisionError)throw revisionError;
   cloudRevision=Number(createdState.revision)||1;cloudLocalDirty=false;cloudConflict=false;
-  hideAuth();subscribeCloud();setCloudStatus('已建立共用帳本；請把邀請碼分享給另一位使用者');
+  cacheConfirmedSnapshot();hideAuth();subscribeCloud();setCloudStatus('已建立共用帳本；請把邀請碼分享給另一位使用者');
   const {data:hh,error:hhErr}=await cloudClient.from('households').select('invite_code').eq('id',householdId).single();
   if(hhErr)throw hhErr;
   alert('共用帳本已建立！邀請碼：'+hh.invite_code+'\\n請把此碼安全地交給另一位使用者。');
@@ -286,9 +287,15 @@ async function joinHousehold(){
   if(readError)throw readError;
   if(remote&&remote.state){S=normalizeState(remote.state);cloudRevision=Number(remote.revision)||1;localStorage.setItem(K,JSON.stringify(S));cloudLocalDirty=false;cloudConflict=false}
   else {const {error:writeError}=await cloudClient.from('app_state').insert({household_id:householdId,state:S,updated_by:cloudUser.id});if(writeError)throw writeError;const {data:created,error:createdError}=await cloudClient.from('app_state').select('revision').eq('household_id',householdId).single();if(createdError)throw createdError;cloudRevision=Number(created.revision)||1;cloudLocalDirty=false;cloudConflict=false}
-  hideAuth();subscribeCloud();setCloudStatus('已加入共用帳本並同步');render();
+  cacheConfirmedSnapshot();hideAuth();subscribeCloud();setCloudStatus('已加入共用帳本並同步');render();
  }catch(e){authMessage('加入失敗：'+e.message)}
 }
+function storeScopedSnapshot(storage, prefix, user, book, revision, state) {
+ if(!user||!book||!Number.isInteger(revision)||revision<1||!state||typeof state!=='object')return false;
+ storage.setItem(prefix+':snapshot:'+JSON.stringify([user,book]),JSON.stringify({user,book,revision,state}));
+ return true;
+}
+function cacheConfirmedSnapshot(state=S,revision=cloudRevision){try{return storeScopedSnapshot(localStorage,K,cloudUser?.id,householdId,revision,state)}catch(e){console.warn('離線快照儲存失敗',e);return false}}
 function pendingKey(){return K+':pending:'+cloudUser.id+':'+householdId}
 function persistPending(){if(!cloudUser||!householdId)return;if(cloudLocalDirty)localStorage.setItem(pendingKey(),JSON.stringify({state:S,revision:cloudRevision}));else localStorage.removeItem(pendingKey())}
 function recoverPending(raw,remoteRevision,remoteState){if(!raw)return null;const p=JSON.parse(raw);if(!Number.isInteger(p.revision)||p.revision<1)throw Error('本機版本無效，請先備份');const state=normalizeState(p.state);if(remoteState&&remoteRevision>=p.revision&&JSON.stringify(state)===JSON.stringify(normalizeState(remoteState)))return {state,revision:remoteRevision,acknowledged:true,conflict:false};return {state,revision:p.revision,conflict:p.revision!==remoteRevision}}
@@ -329,6 +336,7 @@ function scheduleCloudSave(){
     throw error;
    }
    cloudRevision=Number(data);
+   cacheConfirmedSnapshot(JSON.parse(snapshot),cloudRevision);
    if(JSON.stringify(S)===snapshot){cloudLocalDirty=false;persistPending();setCloudStatus('雲端已同步 · '+new Date().toLocaleTimeString('zh-HK',{hour:'2-digit',minute:'2-digit'}))}
    else{cloudLocalDirty=true;persistPending();cloudSaveQueued=true}
   }catch(e){cloudLocalDirty=true;setCloudStatus('雲端同步失敗；本機仍有暫存。請勿清除網站資料。',false);console.error(e)}
@@ -345,7 +353,7 @@ async function pollCloudRevision(){
   const {data:latest,error:readError}=await cloudClient.from('app_state').select('state,revision').eq('household_id',householdId).single();
   if(readError||!latest||Number(latest.revision)<=Number(cloudRevision||0))return;
   if(cloudLocalDirty||cloudBusy||cloudConflict)return;
-  S=normalizeState(latest.state);cloudRevision=Number(latest.revision);
+  S=normalizeState(latest.state);cloudRevision=Number(latest.revision);cacheConfirmedSnapshot();
   localStorage.setItem(K,JSON.stringify(S));render();setCloudStatus('已接收另一部裝置更新');
  }catch(e){console.error('雲端輪詢失敗',e)}
 }
@@ -379,7 +387,7 @@ function subscribeCloud(){
     }catch(e){console.error('雲端資料格式不正確',e)}
     cloudConflict=true;setCloudStatus('偵測到另一部裝置更新，而本機亦有未確認修改。已暫停自動覆寫；請先備份兩邊資料。',false);return
    }
-   try{S=normalizeState(payload.new.state);cloudRevision=incomingRevision||cloudRevision;localStorage.setItem(K,JSON.stringify(S));render();setCloudStatus('已接收另一部裝置更新')}
+   try{S=normalizeState(payload.new.state);cloudRevision=incomingRevision||cloudRevision;cacheConfirmedSnapshot();localStorage.setItem(K,JSON.stringify(S));render();setCloudStatus('已接收另一部裝置更新')}
    catch(e){console.error('雲端資料格式不正確',e)}
   }
  }).subscribe();
