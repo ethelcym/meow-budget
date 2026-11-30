@@ -257,7 +257,19 @@ async function onSignedIn(user){
   subscribeCloud();
   setCloudStatus(cloudConflict?'本機未同步資料已保留；請先下載備份處理衝突':cloudLocalDirty?'本機修改等待同步':'雲端已同步 · '+user.email,!cloudConflict&&!cloudLocalDirty);
   render();
- }catch(e){setCloudStatus('同步失敗：'+e.message,false);toast('雲端同步失敗，請檢查設定及網絡',true)}
+ }catch(e){
+  if(cloudUser?.id!==user.id)return;
+  if(!navigator.onLine){
+   try{
+    const cached=readOfflineSnapshot(localStorage,K,user.id,householdId,normalizeState);
+    if(cached){
+     householdId=cached.book;S=cached.state;cloudRevision=cached.revision;cloudLocalDirty=cached.dirty;cloudConflict=false;
+     hideAuth();startCloudPolling();setCloudStatus('離線模式：已恢復本帳戶資料；重新連線後核對版本',false);render();return;
+    }
+   }catch(cacheError){console.warn('離線恢復失敗',cacheError)}
+  }
+  setCloudStatus('同步失敗：'+e.message,false);toast('雲端同步失敗，請檢查設定及網絡',true)
+ }
 }
 async function createHousehold(){
  if(!cloudClient||!cloudUser)return authMessage('請先登入。');
@@ -289,6 +301,23 @@ async function joinHousehold(){
   else {const {error:writeError}=await cloudClient.from('app_state').insert({household_id:householdId,state:S,updated_by:cloudUser.id});if(writeError)throw writeError;const {data:created,error:createdError}=await cloudClient.from('app_state').select('revision').eq('household_id',householdId).single();if(createdError)throw createdError;cloudRevision=Number(created.revision)||1;cloudLocalDirty=false;cloudConflict=false}
   cacheConfirmedSnapshot();hideAuth();subscribeCloud();setCloudStatus('已加入共用帳本並同步');render();
  }catch(e){authMessage('加入失敗：'+e.message)}
+}
+function readOfflineSnapshot(storage,prefix,user,book,normalize){
+ if(!user)return null;
+ const keys=[];
+ for(let i=0;i<storage.length;i++){
+  const key=storage.key(i),head=prefix+':snapshot:';
+  if(!key||!key.startsWith(head))continue;
+  let scope;try{scope=JSON.parse(key.slice(head.length))}catch(e){continue}
+  if(Array.isArray(scope)&&scope.length===2&&scope[0]===user&&typeof scope[1]==='string'&&scope[1]&&(!book||scope[1]===book))keys.push([key,scope[1]]);
+ }
+ if(keys.length!==1)return null;
+ const [key,selected]=keys[0],snap=JSON.parse(storage.getItem(key));
+ if(!snap||snap.user!==user||snap.book!==selected||!Number.isSafeInteger(snap.revision)||snap.revision<1)return null;
+ const raw=storage.getItem(prefix+':pending:'+user+':'+selected);
+ const pending=raw===null?null:JSON.parse(raw);
+ if(raw!==null&&(!pending||!Number.isSafeInteger(pending.revision)||pending.revision<1))throw Error('本機未同步版本無效');
+ return {book:selected,state:normalize(pending?pending.state:snap.state),revision:pending?pending.revision:snap.revision,dirty:!!pending};
 }
 function storeScopedSnapshot(storage, prefix, user, book, revision, state) {
  if(!user||!book||!Number.isInteger(revision)||revision<1||!state||typeof state!=='object')return false;
