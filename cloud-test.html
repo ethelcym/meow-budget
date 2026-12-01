@@ -327,12 +327,13 @@ function storeScopedSnapshot(storage, prefix, user, book, revision, state) {
 function cacheConfirmedSnapshot(state=S,revision=cloudRevision){try{return storeScopedSnapshot(localStorage,K,cloudUser?.id,householdId,revision,state)}catch(e){console.warn('離線快照儲存失敗',e);return false}}
 function pendingKey(){return K+':pending:'+cloudUser.id+':'+householdId}
 function persistPending(){if(!cloudUser||!householdId)return;if(cloudLocalDirty)localStorage.setItem(pendingKey(),JSON.stringify({state:S,revision:cloudRevision}));else localStorage.removeItem(pendingKey())}
+function validCloudRevision(value){const n=Number(value);return Number.isSafeInteger(n)&&n>=1?n:null}
 function recoverPending(raw,remoteRevision,remoteState){if(!raw)return null;const p=JSON.parse(raw);if(!Number.isInteger(p.revision)||p.revision<1)throw Error('本機版本無效，請先備份');const state=normalizeState(p.state);if(remoteState&&remoteRevision>=p.revision&&JSON.stringify(state)===JSON.stringify(normalizeState(remoteState)))return {state,revision:remoteRevision,acknowledged:true,conflict:false};return {state,revision:p.revision,conflict:p.revision!==remoteRevision}}
 async function pullCloudState(){
  const {data,error}=await cloudClient.from('app_state').select('state,revision').eq('household_id',householdId).maybeSingle();
  if(error)throw error;
  if(!data?.state&&localStorage.getItem(pendingKey()))throw Error('雲端帳本不存在或無法讀取；本機未同步資料已保留，禁止自動建立帳本。');
- if(data&&data.state){const pending=recoverPending(localStorage.getItem(pendingKey()),Number(data.revision),data.state);if(pending?.acknowledged){S=pending.state;cloudRevision=pending.revision;cloudLocalDirty=false;cloudConflict=false;localStorage.setItem(K,JSON.stringify(S));persistPending();return}if(pending){S=pending.state;cloudRevision=pending.revision;cloudLocalDirty=true;cloudConflict=pending.conflict;if(!cloudConflict)scheduleCloudSave();return}S=normalizeState(data.state);cloudRevision=Number(data.revision)||1;localStorage.setItem(K,JSON.stringify(S));cloudLocalDirty=false;cloudConflict=false}
+ if(data&&data.state){const remoteRevision=validCloudRevision(data.revision);if(remoteRevision===null)throw Error('雲端版本無效；本機資料已保留，停止 reconnect。');const pending=recoverPending(localStorage.getItem(pendingKey()),remoteRevision,data.state);if(pending?.acknowledged){S=pending.state;cloudRevision=pending.revision;cloudLocalDirty=false;cloudConflict=false;localStorage.setItem(K,JSON.stringify(S));persistPending();return}if(pending){S=pending.state;cloudRevision=pending.revision;cloudLocalDirty=true;cloudConflict=pending.conflict;if(!cloudConflict)scheduleCloudSave();return}S=normalizeState(data.state);cloudRevision=Number(data.revision)||1;localStorage.setItem(K,JSON.stringify(S));cloudLocalDirty=false;cloudConflict=false}
  else {const {error:writeError}=await cloudClient.from('app_state').insert({household_id:householdId,state:S,updated_by:cloudUser.id});if(writeError)throw writeError;const {data:created,error:readError}=await cloudClient.from('app_state').select('revision').eq('household_id',householdId).single();if(readError)throw readError;cloudRevision=Number(created.revision)||1;cloudLocalDirty=false;cloudConflict=false}
 }
 async function verifyWriteMembership(client,userId,bookId){
@@ -382,7 +383,7 @@ function scheduleCloudSave(){
     }
     throw error;
    }
-   cloudRevision=Number(data);
+   const savedRevision=validCloudRevision(data);if(savedRevision===null)throw new Error('雲端回傳版本無效；本機修改仍保留。');cloudRevision=savedRevision;
    cacheConfirmedSnapshot(JSON.parse(snapshot),cloudRevision);
    if(JSON.stringify(S)===snapshot){cloudLocalDirty=false;persistPending();setCloudStatus('雲端已同步 · '+new Date().toLocaleTimeString('zh-HK',{hour:'2-digit',minute:'2-digit'}))}
    else{cloudLocalDirty=true;persistPending();cloudSaveQueued=true}
@@ -396,11 +397,11 @@ async function pollCloudRevision(){
  if(!cloudClient||!cloudUser||!householdId||cloudBusy||cloudLocalDirty||cloudConflict||document.hidden)return;
  try{
   const {data,error}=await cloudClient.from('app_state').select('revision').eq('household_id',householdId).maybeSingle();
-  if(error||!data||Number(data.revision)<=Number(cloudRevision||0))return;
+  if(error||!data)return;const polledRevision=validCloudRevision(data.revision);if(polledRevision===null||polledRevision<=Number(cloudRevision||0))return;
   const {data:latest,error:readError}=await cloudClient.from('app_state').select('state,revision').eq('household_id',householdId).single();
-  if(readError||!latest||Number(latest.revision)<=Number(cloudRevision||0))return;
+  if(readError||!latest)return;const latestRevision=validCloudRevision(latest.revision);if(latestRevision===null||latestRevision<=Number(cloudRevision||0))return;
   if(cloudLocalDirty||cloudBusy||cloudConflict)return;
-  S=normalizeState(latest.state);cloudRevision=Number(latest.revision);cacheConfirmedSnapshot();
+  S=normalizeState(latest.state);cloudRevision=latestRevision;cacheConfirmedSnapshot();
   localStorage.setItem(K,JSON.stringify(S));render();setCloudStatus('已接收另一部裝置更新');
  }catch(e){console.error('雲端輪詢失敗',e)}
 }
@@ -420,8 +421,8 @@ function subscribeCloud(){
  if(cloudChannel)cloudClient.removeChannel(cloudChannel);
  cloudChannel=cloudClient.channel('household-state-'+householdId).on('postgres_changes',{event:'UPDATE',schema:'public',table:'app_state',filter:'household_id=eq.'+householdId},async payload=>{
   if(payload.new&&payload.new.state){
-   const incomingRevision=Number(payload.new.revision)||0;
-   if(incomingRevision&&incomingRevision<=Number(cloudRevision||0))return;
+   const incomingRevision=validCloudRevision(payload.new.revision);
+   if(incomingRevision===null||incomingRevision<=Number(cloudRevision||0))return;
    if(cloudLocalDirty){
     // A same-account device can receive its own save event before the RPC response.
     // Treat an identical state as an acknowledgement, not as a competing edit.
