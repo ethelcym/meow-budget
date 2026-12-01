@@ -546,15 +546,18 @@ function submitTx(){
  const tx={id:U.editId||uid(),type:U.type,group:U.group,payer:U.type==='expense'?U.payer:null,shares,amount,categoryId:U.cat,subCategoryId:U.sub,date,note};
  if(U.saving)return;
  U.saving=true;
- const wasEdit=!!U.editId,oldTx=S.tx;
+ const wasEdit=!!U.editId,oldTx=S.tx,oldPots=S.pots;
  if(wasEdit){
   const previous=oldTx.find(t=>t.id===U.editId);
-  if(previous?.potPayment){U.saving=false;return toast('已連結存錢筒的交易暫不可修改，避免結餘不一致',true)}
+  if(previous?.potPayment){
+   try{const result=revisePotExpense(S.pots,previous,tx);Object.assign(tx,result.tx);S.pots=result.pots}
+   catch(e){U.saving=false;return toast(e.message,true)}
+  }
   if(previous&&previous.recurringId){tx.recurringId=previous.recurringId;tx.recurringDueDate=previous.recurringDueDate}
   S.tx=S.tx.map(t=>t.id===U.editId?tx:t);
  }else S.tx.unshift(tx);
  if(recurring)S.recurring.push(recurring);
- if(!save()){S.tx=oldTx;S.recurring=oldRecurring;U.saving=false;return}
+ if(!save()){S.tx=oldTx;S.recurring=oldRecurring;S.pots=oldPots;U.saving=false;return}
  const main=cat(U.cat),label=U.sub?`${main.name} > ${cat(U.sub).name}`:main.name;
  let message=`${wasEdit?'已更新':'已記錄'} ${label} ${money(amount)}`,warn=false;
  if(tx.type==='expense'){const m=date.slice(0,7),targets=tx.group==='共同'?P:[tx.group];for(const g of targets){const lim=Number((S.budgets[g]||{})[main.id])||0;if(lim>0){const s=spent(g,main.id,m),rem=lim-s;if(rem<0){message=`已記帳！【${g} - ${main.name}】超額 ${money(Math.abs(rem))}！`;warn=true;break}else if(s/lim>=.8){message=`已記帳！【${g} - ${main.name}】預算達 ${Math.round(s/lim*100)}%，尚餘 ${money(rem)}`;warn=true}}}}
@@ -756,6 +759,17 @@ function reversePotExpense(p,tx){
  const unpaid=Math.min(x.debt,q.advance);
  x.debt-=unpaid;x.balance+=q.own+q.advance-unpaid;next.bank+=q.amount;
  validatePots(next);return next;
+}
+function revisePotExpense(p,previous,tx){
+ if(tx.id!==previous.id||tx.type!=='expense')throw Error('已連結交易必須保留原支出身份');
+ const q=previous.potPayment;
+ if(!q)throw Error('缺少扣款資料');
+ const amount=Math.round(Number(tx.amount)*100);
+ if(!Number.isSafeInteger(amount)||amount<=0)throw Error('金額無效');
+ if(amount===Math.round(Number(previous.amount)*100))return {pots:p,tx:{...tx,potPayment:{...q}}};
+ const restored=reversePotExpense(p,previous);
+ const index=restored.items.findIndex(x=>x.name===q.name);
+ return linkPotExpense(restored,tx,index);
 }
 function linkExistingPotExpense(i){
  try{
