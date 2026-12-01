@@ -596,14 +596,17 @@ function renderRecords(){
 function editTx(id){$('tx-repeat').checked=false;toggleInlineRecurring();const t=S.tx.find(x=>x.id===id);if(!t)return;Object.assign(U,{editId:id,type:t.type,group:t.group,payer:t.payer||(t.group==='Mr Meow'?'Mr Meow':'Mrs Meow'),splitMode:t.group==='共同'&&(!t.shares||Math.abs(Number(t.shares['Mrs Meow'])-Number(t.shares['Mr Meow']))>0.001)?'custom':'equal',shareMrs:t.shares?.['Mrs Meow']??'',shareMr:t.shares?.['Mr Meow']??'',cat:t.categoryId,sub:t.subCategoryId,tab:'add'});$('tx-amount').value=t.amount;$('tx-date').value=t.date;$('tx-note').value=t.note||'';render()}
 function delTx(id){
  if(!confirm('確定刪除此筆記帳？'))return;
- const oldTx=S.tx,oldPlanned=S.planned;
+ const oldTx=S.tx,oldPlanned=S.planned,oldPots=S.pots;
  const removed=oldTx.find(t=>t.id===id);
- if(removed?.potPayment)return toast('已連結存錢筒的交易暫不可刪除，避免結餘不一致',true);
+ if(removed?.potPayment){
+  if(!confirm('刪除將同時回補存錢筒及銀行結餘，確認？'))return;
+  try{S.pots=reversePotExpense(S.pots,removed)}catch(e){return toast(e.message,true)}
+ }
  S.tx=oldTx.filter(t=>t.id!==id);
  if(removed&&removed.recurringId){
   S.planned=oldPlanned.map(p=>p.recurringId===removed.recurringId&&p.dueDate===removed.recurringDueDate?{...p,status:'planned'}:p);
  }
- if(!save()){S.tx=oldTx;S.planned=oldPlanned;return}
+ if(!save()){S.tx=oldTx;S.planned=oldPlanned;S.pots=oldPots;return}
  toast('紀錄已刪除');renderRecords()
 }
 function currentSettlement(){
@@ -740,7 +743,19 @@ function linkPotExpense(p,tx,index){
  if(tx.potPayment)throw Error('此交易已扣存錢筒，不可重複扣款');
  const amount=Math.round(Number(tx.amount)*100);
  const next=potSpend(p,index,amount);
- return {pots:next,tx:{...tx,potPayment:{name:p.items[index].name,amount}}};
+ const before=p.items[index],after=next.items[index];
+ return {pots:next,tx:{...tx,potPayment:{name:before.name,amount,own:before.balance-after.balance,advance:after.debt-before.debt}}};
+}
+function reversePotExpense(p,tx){
+ validatePots(p);
+ const q=tx.potPayment;
+ if(!q||!Number.isSafeInteger(q.amount)||q.amount<=0||q.amount!==Math.round(Number(tx.amount)*100)||!Number.isSafeInteger(q.own)||!Number.isSafeInteger(q.advance)||q.own<0||q.advance<0||q.own+q.advance!==q.amount)throw Error('舊扣款缺少回補資料，請先核對');
+ const next=JSON.parse(JSON.stringify(p)),x=next.items.find(x=>x.name===q.name);
+ if(!x||next.bank===null)throw Error('存錢筒或銀行結餘無效');
+ // If an advance has since been repaid, refund that portion to the pot.
+ const unpaid=Math.min(x.debt,q.advance);
+ x.debt-=unpaid;x.balance+=q.own+q.advance-unpaid;next.bank+=q.amount;
+ validatePots(next);return next;
 }
 function linkExistingPotExpense(i){
  try{
