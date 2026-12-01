@@ -316,7 +316,7 @@ function readOfflineSnapshot(storage,prefix,user,book,normalize){
  if(!snap||snap.user!==user||snap.book!==selected||!Number.isSafeInteger(snap.revision)||snap.revision<1)return null;
  const raw=storage.getItem(prefix+':pending:'+user+':'+selected);
  const pending=raw===null?null:JSON.parse(raw);
- if(raw!==null&&(!pending||!Number.isSafeInteger(pending.revision)||pending.revision<1))throw Error('本機未同步版本無效');
+ if(raw!==null&&(!pending||!Number.isSafeInteger(pending.revision)||pending.revision<1||pending.revision<snap.revision))throw Error('本機未同步版本無效');
  return {book:selected,state:normalize(pending?pending.state:snap.state),revision:pending?pending.revision:snap.revision,dirty:!!pending};
 }
 function storeScopedSnapshot(storage, prefix, user, book, revision, state) {
