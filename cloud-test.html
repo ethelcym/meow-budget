@@ -746,11 +746,13 @@ function linkPotExpense(p,tx,index){
  if(!tx||typeof tx.id!=='string'||!tx.id||tx.type!=='expense')throw Error('只可連結有效支出');
  if(tx.potPayment)throw Error('此交易已扣存錢筒，不可重複扣款');
  const amount=Math.round(Number(tx.amount)*100);
- const next=potSpend(p,index,amount,tx.id);
- const before=p.items[index],after=next.items[index];
- return {pots:next,tx:{...tx,potPayment:{name:before.name,amount,own:before.balance-after.balance,advance:after.debt-before.debt,advanceId:tx.id}}};
+ let advanceId=tx.id,suffix=1;
+ while(p.advances.some(a=>a.id===advanceId))advanceId=tx.id+':relink:'+suffix++;
+ const next=potSpend(p,index,amount,advanceId);
+ const before=p.items[index],after=next.items[index],advance=after.debt-before.debt;
+ return {pots:next,tx:{...tx,potPayment:{name:before.name,amount,own:before.balance-after.balance,advance,advanceId:advance>0?advanceId:null}}};
 }
-function reversePotExpense(p,tx){validatePots(p);const q=tx.potPayment;if(!q||!Number.isSafeInteger(q.amount)||q.amount<=0||q.amount!==Math.round(Number(tx.amount)*100)||!Number.isSafeInteger(q.own)||!Number.isSafeInteger(q.advance)||q.own<0||q.advance<0||q.own+q.advance!==q.amount)throw Error('舊扣款缺少回補資料，請先核對');const next=JSON.parse(JSON.stringify(p)),x=next.items.find(x=>x.name===q.name);if(!x||next.bank===null)throw Error('存錢筒或銀行結餘無效');if(q.advance>0){const id=q.advanceId||tx.id,index=next.advances.findIndex(a=>a.id===id&&a.txId===tx.id&&a.name===q.name);if(index<0)throw Error('此舊墊支沒有逐筆還款紀錄，為免錯誤回補，請先人工核對');const a=next.advances[index];if(a.original!==q.advance||a.outstanding>x.debt)throw Error('墊支明細與欠款不一致，停止回補');const repaid=a.original-a.outstanding;x.debt-=a.outstanding;x.balance+=q.own+repaid;next.advances.splice(index,1)}else{x.balance+=q.own}next.bank+=q.amount;validatePots(next);return next}
+function reversePotExpense(p,tx){validatePots(p);const q=tx.potPayment;if(!q||!Number.isSafeInteger(q.amount)||q.amount<=0||q.amount!==Math.round(Number(tx.amount)*100)||!Number.isSafeInteger(q.own)||!Number.isSafeInteger(q.advance)||q.own<0||q.advance<0||q.own+q.advance!==q.amount)throw Error('舊扣款缺少回補資料，請先核對');const next=JSON.parse(JSON.stringify(p)),x=next.items.find(x=>x.name===q.name);if(!x||next.bank===null)throw Error('存錢筒或銀行結餘無效');if(q.advance>0){const id=q.advanceId||tx.id,index=next.advances.findIndex(a=>a.id===id&&a.txId===tx.id&&a.name===q.name);if(index<0)throw Error('此舊墊支沒有逐筆還款紀錄，為免錯誤回補，請先人工核對');const a=next.advances[index];if(a.original!==q.advance||a.outstanding>x.debt)throw Error('墊支明細與欠款不一致，停止回補');const repaid=a.original-a.outstanding;x.debt-=a.outstanding;x.balance+=q.own+repaid;a.outstanding=0;a.reversed=true}else{x.balance+=q.own}next.bank+=q.amount;validatePots(next);return next}
 function revisePotExpense(p,previous,tx){
  if(tx.id!==previous.id||tx.type!=='expense')throw Error('已連結交易必須保留原支出身份');
  const q=previous.potPayment;
