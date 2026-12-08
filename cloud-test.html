@@ -746,7 +746,7 @@ function linkPotExpense(p,tx,index){
  if(!tx||typeof tx.id!=='string'||!tx.id||tx.type!=='expense')throw Error('只可連結有效支出');
  if(tx.potPayment)throw Error('此交易已扣存錢筒，不可重複扣款');
  const amount=Math.round(Number(tx.amount)*100);
- const next=potSpend(p,index,amount);
+ const next=potSpend(p,index,amount,tx.id);
  const before=p.items[index],after=next.items[index];
  return {pots:next,tx:{...tx,potPayment:{name:before.name,amount,own:before.balance-after.balance,advance:after.debt-before.debt,advanceId:tx.id}}};
 }
