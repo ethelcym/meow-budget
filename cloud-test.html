@@ -752,7 +752,7 @@ function linkPotExpense(p,tx,index){
  const before=p.items[index],after=next.items[index],advance=after.debt-before.debt;
  return {pots:next,tx:{...tx,potPayment:{name:before.name,amount,own:before.balance-after.balance,advance,advanceId:advance>0?advanceId:null}}};
 }
-function reversePotExpense(p,tx){validatePots(p);const q=tx.potPayment;if(!q||!Number.isSafeInteger(q.amount)||q.amount<=0||q.amount!==Math.round(Number(tx.amount)*100)||!Number.isSafeInteger(q.own)||!Number.isSafeInteger(q.advance)||q.own<0||q.advance<0||q.own+q.advance!==q.amount)throw Error('舊扣款缺少回補資料，請先核對');const next=JSON.parse(JSON.stringify(p)),x=next.items.find(x=>x.name===q.name);if(!x||next.bank===null)throw Error('存錢筒或銀行結餘無效');if(q.advance>0){const id=q.advanceId||tx.id,index=next.advances.findIndex(a=>a.id===id&&a.txId===tx.id&&a.name===q.name);if(index<0)throw Error('此舊墊支沒有逐筆還款紀錄，為免錯誤回補，請先人工核對');const a=next.advances[index];if(a.original!==q.advance||a.outstanding>x.debt)throw Error('墊支明細與欠款不一致，停止回補');const repaid=a.original-a.outstanding;x.debt-=a.outstanding;x.balance+=q.own+repaid;a.outstanding=0;a.reversed=true}else{x.balance+=q.own}next.bank+=q.amount;validatePots(next);return next}
+function reversePotExpense(p,tx){validatePots(p);const q=tx.potPayment;if(!q||!Number.isSafeInteger(q.amount)||q.amount<=0||q.amount!==Math.round(Number(tx.amount)*100)||!Number.isSafeInteger(q.own)||!Number.isSafeInteger(q.advance)||q.own<0||q.advance<0||q.own+q.advance!==q.amount)throw Error('舊扣款缺少回補資料，請先核對');const next=JSON.parse(JSON.stringify(p)),x=next.items.find(x=>x.name===q.name);if(!x||next.bank===null)throw Error('存錢筒或銀行結餘無效');if(q.advance>0){const id=q.advanceId||tx.id,index=next.advances.findIndex(a=>a.id===id&&a.txId===tx.id&&a.name===q.name);if(index<0)throw Error('此舊墊支沒有逐筆還款紀錄，為免錯誤回補，請先人工核對');const a=next.advances[index];if(a.reversed)throw Error('此墊支已回補，不可重複操作');if(a.original!==q.advance||a.outstanding>x.debt)throw Error('墊支明細與欠款不一致，停止回補');const repaid=a.original-a.outstanding;x.debt-=a.outstanding;x.balance+=q.own+repaid;a.outstanding=0;a.reversed=true}else{x.balance+=q.own}next.bank+=q.amount;validatePots(next);return next}
 function revisePotExpense(p,previous,tx){
  if(tx.id!==previous.id||tx.type!=='expense')throw Error('已連結交易必須保留原支出身份');
  const q=previous.potPayment;
@@ -762,7 +762,7 @@ function revisePotExpense(p,previous,tx){
  if(amount===Math.round(Number(previous.amount)*100))return {pots:p,tx:{...tx,potPayment:{...q}}};
  const restored=reversePotExpense(p,previous);
  const index=restored.items.findIndex(x=>x.name===q.name);
- return linkPotExpense(restored,tx,index);
+ return linkPotExpense(restored,{...tx,potPayment:undefined},index);
 }
 function linkExistingPotExpense(i){
  try{
