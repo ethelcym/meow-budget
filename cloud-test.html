@@ -449,8 +449,21 @@ async function signOutCloud(){
  await cloudClient.auth.signOut();cloudUser=null;householdId=null;loadMyRole();showAuth();
 }
 function save(){
- try{if(!cloudUser||!householdId||!Number.isInteger(cloudRevision)||cloudRevision<1){toast('帳本尚未安全載入，已停止儲存',true);return false}localStorage.setItem(K,JSON.stringify(S));if(cloudClient&&cloudUser&&householdId){cloudLocalDirty=true;persistPending()}scheduleCloudSave();return true}
- catch(e){toast('儲存失敗：瀏覽器儲存空間可能不足，請先匯出備份',true);return false}
+ let previousState,previousPending,previousDirty,hadState=false,hadPending=false;
+ try{
+  if(!cloudUser||!householdId||!Number.isInteger(cloudRevision)||cloudRevision<1){toast('帳本尚未安全載入，已停止儲存',true);return false}
+  previousState=localStorage.getItem(K);hadState=previousState!==null;
+  const pk=pendingKey();previousPending=localStorage.getItem(pk);hadPending=previousPending!==null;
+  previousDirty=cloudLocalDirty;
+  localStorage.setItem(K,JSON.stringify(S));
+  if(cloudClient&&cloudUser&&householdId){cloudLocalDirty=true;persistPending()}
+  scheduleCloudSave();return true;
+ }catch(e){
+  try{if(hadState)localStorage.setItem(K,previousState);else localStorage.removeItem(K)}catch(restoreError){}
+  try{const pk=pendingKey();if(hadPending)localStorage.setItem(pk,previousPending);else localStorage.removeItem(pk)}catch(restoreError){}
+  if(previousDirty!==undefined)cloudLocalDirty=previousDirty;
+  toast('儲存失敗：瀏覽器儲存空間可能不足，已嘗試還原本機快照；請先匯出備份',true);return false;
+ }
 }
 const U={tab:'records',type:'expense',group:'Mrs Meow',payer:'Mrs Meow',splitMode:'equal',shareMrs:0,shareMr:0,saving:false,cat:null,sub:null,editId:null,bGroup:'Mrs Meow',rGroup:'合計',month:ld().slice(0,7),limit:50};
 const ROLE_KEY='meow_cloud_test_personal_role_';
