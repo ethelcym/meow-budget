@@ -198,7 +198,7 @@ function normalizeState(s){
  if(!Array.isArray(s.recurring))s.recurring=[];
  if(!Array.isArray(s.planned))s.planned=[];
  const recurringIds=new Set();s.recurring.forEach(r=>{if(!r||typeof r.id!=='string'||recurringIds.has(r.id)||!['weekly','monthly','yearly'].includes(r.frequency)||!validDate(r.startDate)||!validDate(r.nextDue)||!(r.endDate===null||r.endDate===undefined||r.endDate===''||validDate(r.endDate))||!catIds.has(r.categoryId)||!G.includes(r.group)||!Number.isFinite(Number(r.amount))||Number(r.amount)<=0)throw new Error('週期交易資料不完整');recurringIds.add(r.id);r.amount=Number(r.amount);if(r.endDate==='')r.endDate=null;if(r.shares!=null){const a=Number(r.shares['Mrs Meow']),b=Number(r.shares['Mr Meow']);if(!Number.isFinite(a)||!Number.isFinite(b)||a<0||b<0||Math.round(a*100)+Math.round(b*100)!==Math.round(r.amount*100))throw new Error('週期分攤資料不正確');r.shares={'Mrs Meow':Math.round(a*100)/100,'Mr Meow':Math.round(b*100)/100}}if(!r.note)r.note='';if(!r.type)r.type='expense';if(r.type!=='expense'&&r.type!=='income')throw new Error('週期交易類型不正確');if(r.type==='expense'&&!P.includes(r.payer))r.payer='Mrs Meow';if(r.type==='income')r.payer=null;});
- const plannedIds=new Set();s.planned.forEach(p=>{if(!p||typeof p.id!=='string'||plannedIds.has(p.id)||!recurringIds.has(p.recurringId)||!validDate(p.dueDate)||!Number.isFinite(Number(p.amount))||Number(p.amount)<=0||!['planned','posted'].includes(p.status))throw new Error('預設交易資料不完整');plannedIds.add(p.id);p.amount=Number(p.amount);if(p.shares!=null){const a=Number(p.shares['Mrs Meow']),b=Number(p.shares['Mr Meow']);if(!Number.isFinite(a)||!Number.isFinite(b)||a<0||b<0||Math.round(a*100)+Math.round(b*100)!==Math.round(p.amount*100))throw new Error('待確認分攤資料不正確');p.shares={'Mrs Meow':Math.round(a*100)/100,'Mr Meow':Math.round(b*100)/100}}});
+ const plannedIds=new Set();s.planned.forEach(p=>{if(!p||typeof p.id!=='string'||plannedIds.has(p.id)||typeof p.recurringId!=='string'||!/^[a-z0-9]+$/i.test(p.recurringId)||!validDate(p.dueDate)||!Number.isFinite(Number(p.amount))||Number(p.amount)<=0||!['planned','posted'].includes(p.status))throw new Error('預設交易資料不完整');plannedIds.add(p.id);p.amount=Number(p.amount);if(p.shares!=null){const a=Number(p.shares['Mrs Meow']),b=Number(p.shares['Mr Meow']);if(!Number.isFinite(a)||!Number.isFinite(b)||a<0||b<0||Math.round(a*100)+Math.round(b*100)!==Math.round(p.amount*100))throw new Error('待確認分攤資料不正確');p.shares={'Mrs Meow':Math.round(a*100)/100,'Mr Meow':Math.round(b*100)/100}}});
  const repaymentIds=new Set();
  s.repayments.forEach(r=>{
   if(!r||typeof r.id!=='string'||repaymentIds.has(r.id)||!P.includes(r.from)||!P.includes(r.to)||r.from===r.to||!Number.isFinite(Number(r.amount))||Number(r.amount)<=0||typeof r.date!=='string'||!validDate(r.date))throw new Error('還款資料不完整');
@@ -570,7 +570,7 @@ function submitTx(){
   }
   if(previous&&previous.recurringId){tx.recurringId=previous.recurringId;tx.recurringDueDate=previous.recurringDueDate}
   S.tx=S.tx.map(t=>t.id===U.editId?tx:t);
- }else S.tx.unshift(tx);
+ }else S.tx=[tx,...oldTx];
  if(recurring)S.recurring.push(recurring);
  if(!save()){S.tx=oldTx;S.recurring=oldRecurring;S.pots=oldPots;U.saving=false;return}
  const main=cat(U.cat),label=U.sub?`${main.name} > ${cat(U.sub).name}`:main.name;
@@ -708,9 +708,19 @@ function materializeDueRecurring(today=ld()){
  });
  return created;
 }
+// Keep existing planned history even when a series is removed; commit recurrence changes atomically.
+function persistRecurringChange(change=()=>{}){
+ const oldRecurring=S.recurring,oldPlanned=S.planned;
+ S.recurring=oldRecurring.map(r=>({...r}));S.planned=oldPlanned.slice();
+ try{
+  change();materializeDueRecurring();
+  if(JSON.stringify(S.recurring)===JSON.stringify(oldRecurring)&&JSON.stringify(S.planned)===JSON.stringify(oldPlanned)){S.recurring=oldRecurring;S.planned=oldPlanned;return true}
+  if(save())return true;
+ }catch(e){toast('週期交易處理失敗：'+e.message,true)}
+ S.recurring=oldRecurring;S.planned=oldPlanned;return false;
+}
 function renderRecurring(){
- const added=materializeDueRecurring();
- if(added)save();
+ persistRecurringChange();
  const freq={weekly:'每週',monthly:'每月',yearly:'每年'};
  $('recurring-list').innerHTML=S.recurring.map(r=>`<div class="rounded-xl border border-slate-200 p-2 text-xs flex items-start justify-between gap-2"><div><b>${esc(r.note||cat(r.categoryId)?.name||'週期交易')}</b><div class="text-slate-500 mt-1">${freq[r.frequency]} · ${money(r.amount)} · 下次 ${esc(r.nextDue)}${r.endDate?' · 截止 '+esc(r.endDate):''}${r.paused?' · 已暫停':''}</div></div><div class="flex gap-1 shrink-0"><button type="button" class="underline" onclick="toggleRecurring('${esc(r.id)}')">${r.paused?'繼續':'暫停'}</button><button type="button" class="text-red-600 underline" onclick="removeRecurring('${esc(r.id)}')">刪除</button></div></div>`).join('')||'<div class="text-xs text-slate-400">尚未設定週期交易</div>';
  const catName=id=>cat(id)?.name||'已封存分類';
@@ -731,11 +741,11 @@ function addRecurring(){
  const group=type==='expense'?(prompt('歸屬：共同 / Mrs Meow / Mr Meow','共同')):'Mrs Meow';if(!G.includes(group))return toast('歸屬不正確',true);
  let payer=null;if(type==='expense'){payer=prompt('實際付款人：Mrs Meow 或 Mr Meow','Mrs Meow');if(!P.includes(payer))return toast('付款人不正確',true)}
  const note=prompt('備註（可留空）',category.name)||category.name;
- S.recurring.push({id:uid(),type,group,payer,amount:Math.round(amount*100)/100,categoryId:category.id,note,frequency,startDate,nextDue:startDate,anchorDay:dateOnly(startDate).getDate(),anchorMonth:dateOnly(startDate).getMonth(),endDate:endInput||null,paused:false});
- if(save()){materializeDueRecurring();save();toast('週期交易已建立');renderSettings()}
+ const series={id:uid(),type,group,payer,amount:Math.round(amount*100)/100,categoryId:category.id,note,frequency,startDate,nextDue:startDate,anchorDay:dateOnly(startDate).getDate(),anchorMonth:dateOnly(startDate).getMonth(),endDate:endInput||null,paused:false};
+ if(persistRecurringChange(()=>S.recurring.push(series))){toast('週期交易已建立');renderSettings()}
 }
-function toggleRecurring(id){const r=S.recurring.find(x=>x.id===id);if(!r)return;r.paused=!r.paused;if(save())renderSettings()}
-function removeRecurring(id){const r=S.recurring.find(x=>x.id===id);if(!r)return;if(!confirm('刪除週期設定？已建立嘅待確認項目會保留。'))return;S.recurring=S.recurring.filter(x=>x.id!==id);if(save())renderSettings()}
+function toggleRecurring(id){if(!S.recurring.some(x=>x.id===id))return;if(persistRecurringChange(()=>{const r=S.recurring.find(x=>x.id===id);r.paused=!r.paused}))renderSettings()}
+function removeRecurring(id){if(!S.recurring.some(x=>x.id===id))return;if(!confirm('刪除週期設定？已建立嘅待確認項目會保留。'))return;if(persistRecurringChange(()=>{S.recurring=S.recurring.filter(x=>x.id!==id)}))renderSettings()}
 function postPlanned(id){
  const p=S.planned.find(x=>x.id===id&&x.status==='planned');if(!p)return toast('呢筆待確認交易已處理',true);
  if(!cat(p.categoryId)||cat(p.categoryId).archived)return toast('原分類已封存，請先還原分類再入帳',true);
