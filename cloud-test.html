@@ -14,18 +14,25 @@ tailwind.config={theme:{extend:{colors:{brand:{50:'#F2F7F4',100:'#E1EDE6',200:'#
 <style>
 :root{color-scheme:light;box-sizing:border-box}
 html,body{height:100%;margin:0}
-body{padding-top:env(safe-area-inset-top,0px);background:#FAF8F5;color:#2D3748;font-family:system-ui,-apple-system,"Noto Sans HK",sans-serif}
+body{display:flex;flex-direction:column;height:100vh;height:100dvh;overflow:hidden;padding-top:env(safe-area-inset-top,0px);background:#FAF8F5;color:#2D3748;font-family:system-ui,-apple-system,"Noto Sans HK",sans-serif}
 *,*:before,*:after{box-sizing:inherit}
 .hs::-webkit-scrollbar{display:none}.hs{scrollbar-width:none}
 #toast{transition:all .25s;transform:translate(-50%,-150%);opacity:0}
 #toast.on{transform:translate(-50%,0);opacity:1}
 button,input,select,textarea{font:inherit}
 button{cursor:pointer}
+#test-banner{flex-shrink:0}
+#app-shell{flex:1 1 0%;min-height:0;overflow:hidden}
+#app-shell>main{min-height:0;padding-bottom:.75rem;overscroll-behavior-y:contain}
+#app-shell>:not(main){flex-shrink:0}
+#nav{grid-template-columns:repeat(6,minmax(0,1fr));padding-left:.25rem;padding-right:.25rem}
+#nav button{min-height:44px;justify-content:center;line-height:1.2;gap:2px}
+#nav button span:last-child{white-space:nowrap;font-size:11px}
 button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px solid #2C6E49;outline-offset:2px}
 </style>
 </head>
 <body>
-<div style="position:sticky;top:0;z-index:99;background:#fff3cd;color:#795500;text-align:center;font-size:12px;padding:6px;font-weight:700">🧪 獨立雲端測試版｜只連接測試 Supabase｜不使用正式帳本</div>
+<div id="test-banner" style="position:sticky;top:0;z-index:99;background:#fff3cd;color:#795500;text-align:center;font-size:12px;padding:6px;font-weight:700">🧪 獨立雲端測試版｜只連接測試 Supabase｜不使用正式帳本</div>
 
 <div id="auth-gate" class="hidden fixed inset-0 z-[100] bg-brand-800/95 p-4 flex items-center justify-center">
   <div class="w-full max-w-sm bg-white rounded-3xl p-5 shadow-2xl space-y-4">
@@ -49,7 +56,7 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
   </div>
 </div>
 
-<div class="w-full max-w-md mx-auto bg-white h-full flex flex-col border-x border-slate-100 relative">
+<div id="app-shell" class="w-full max-w-md mx-auto bg-white flex flex-col border-x border-slate-100 relative">
   <div id="toast" class="fixed top-4 left-1/2 z-50 w-11/12 max-w-sm pointer-events-none"><div id="toast-msg" role="status" aria-live="polite" class="bg-slate-900 text-white text-sm px-4 py-3 rounded-2xl shadow-xl"></div></div>
   <div id="cloud-status" class="hidden bg-brand-50 border-b border-brand-100 px-4 py-2 flex items-center justify-between gap-2 text-[11px]">
     <span id="cloud-status-text" class="text-brand-800 truncate">☁️ 正在連接雲端…</span>
@@ -61,7 +68,7 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
     <div class="text-center"><div id="month-label" class="font-bold text-slate-800"></div><button type="button" onclick="U.month=ld().slice(0,7);render()" class="text-[11px] text-brand-600">回到本月</button></div>
     <button type="button" onclick="shiftMonth(1)" aria-label="下一個月" class="w-9 h-9 rounded-xl bg-slate-100 font-bold">›</button>
   </div>
-  <main class="flex-1 overflow-y-auto hs">
+  <main class="flex-1 min-h-0 overflow-y-auto hs">
     <section id="view-add" class="p-4 space-y-3">
       <div id="add-warn" class="space-y-2"></div>
       <div id="type-seg" class="grid grid-cols-2 bg-slate-100 p-1 rounded-2xl"></div>
@@ -128,6 +135,10 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
       <div id="settlement-panel" class="bg-slate-900 text-white p-4 rounded-3xl space-y-3"><div class="text-sm font-bold text-amber-400">⚖️ 共同／個人代付結算</div><div id="settle" class="text-xs space-y-1.5 bg-slate-800 p-3 rounded-2xl"></div><div class="border-t border-slate-700 pt-3 space-y-2"><div class="text-xs font-bold">記錄還款（唔會當成新開支）</div><div class="grid grid-cols-2 gap-2"><label class="text-[11px] text-slate-300">還款人<select id="repay-from" class="mt-1 w-full text-slate-800 bg-white rounded-xl px-2 py-2"><option>Mrs Meow</option><option>Mr Meow</option></select></label><label class="text-[11px] text-slate-300">收款人<select id="repay-to" class="mt-1 w-full text-slate-800 bg-white rounded-xl px-2 py-2"><option>Mr Meow</option><option>Mrs Meow</option></select></label></div><div class="grid grid-cols-2 gap-2"><label class="text-[11px] text-slate-300">還款金額 ($)<input id="repay-amount" type="number" min="0.01" step="0.01" inputmode="decimal" class="mt-1 w-full text-slate-800 bg-white rounded-xl px-2 py-2" placeholder="0.00"></label><label class="text-[11px] text-slate-300">還款日期<input id="repay-date" type="date" class="mt-1 w-full text-slate-800 bg-white rounded-xl px-2 py-2"></label></div><input id="repay-note" maxlength="200" class="w-full text-slate-800 bg-white rounded-xl px-3 py-2 text-xs" placeholder="備註（可選）"><button type="button" onclick="submitRepayment()" class="w-full bg-amber-400 text-slate-900 font-bold rounded-xl py-2.5 text-sm">＋ 記錄還款</button></div><div><div class="text-xs font-bold mb-2">還款紀錄</div><div id="repay-list" class="space-y-1.5 text-xs"></div></div></div>
     </section>
 
+    <section id="view-pots" class="hidden p-4 space-y-3" aria-label="虛擬存錢筒">
+      <div id="pot-panel" class="bg-white border border-slate-200 rounded-2xl p-4 space-y-3"></div>
+    </section>
+
     <section id="view-settings" class="hidden p-4 space-y-3">
       <div class="bg-white p-4 rounded-3xl border border-slate-100 shadow-sm space-y-3"><div class="font-bold text-sm">🐱 我的身份</div><p class="text-[11px] text-slate-500">只影響你登入帳戶喺呢部裝置嘅記帳預設值；唔會更改共同帳本或舊紀錄。</p><div id="identity-seg" class="grid grid-cols-2 gap-2"></div></div>
       <div class="bg-white p-4 rounded-3xl border border-slate-100 shadow-sm space-y-2">
@@ -148,7 +159,7 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
     </section>
   </main>
   <div id="add-submit-bar" class="shrink-0 bg-white border-t border-slate-200 px-4 py-2"><button type="button" id="submit-btn" onclick="submitTx()" class="w-full bg-brand-600 hover:bg-brand-700 text-white font-bold py-3 rounded-2xl shadow-lg active:scale-[.99]">✓ 確定記帳</button></div>
-  <nav id="nav" aria-label="主選單" class="shrink-0 bg-white border-t border-slate-200 py-2 px-3 grid grid-cols-5 text-center" style="padding-bottom:calc(.5rem + env(safe-area-inset-bottom,0px))"></nav>
+  <nav id="nav" aria-label="主選單" class="shrink-0 bg-white border-t border-slate-200 py-2 px-3 grid grid-cols-6 text-center" style="padding-bottom:calc(.5rem + env(safe-area-inset-bottom,0px))"></nav>
 </div>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
@@ -162,7 +173,7 @@ const pad=n=>String(n).padStart(2,'0');
 const ld=(d=new Date())=>`${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
 const money=n=>'$'+(Number(n)||0).toLocaleString('en-US',{minimumFractionDigits:0,maximumFractionDigits:2});
-const TABS=[['budget','👛','預算'],['records','📋','記錄'],['add','✏️','記帳'],['reports','📊','分析'],['settings','⚙️','設定']];
+const TABS=[['budget','👛','預算'],['records','📋','記錄'],['add','✏️','記帳'],['reports','📊','分析'],['pots','🐷','存錢筒'],['settings','⚙️','設定']];
 
 function defaults(){
  const m=ld().slice(0,7),c=(id,name,type,icon,parentId=null)=>({id,name,type,icon,parentId});
@@ -500,7 +511,7 @@ function render(){
  $('monthbar').classList.toggle('hidden',!['budget','records','reports'].includes(U.tab));
  $('add-submit-bar').classList.toggle('hidden',U.tab!=='add');
  const[y,m]=U.month.split('-');$('month-label').textContent=`${y}年${+m}月`;
- ({add:renderAdd,budget:renderBudget,records:renderRecords,reports:renderReports,settings:renderSettings})[U.tab]();
+ ({add:renderAdd,budget:renderBudget,records:renderRecords,reports:renderReports,pots:renderPots,settings:renderSettings})[U.tab]();
 }
 function renderAdd(){
  $('type-seg').innerHTML=[['expense','⬇️ 支出'],['income','⬆️ 收入']].map(([k,n])=>`<button type="button" onclick="setType('${k}')" class="py-2.5 rounded-xl font-bold text-sm ${U.type===k?'bg-white text-brand-700 shadow-sm':'text-slate-500'}">${n}</button>`).join('');
@@ -808,7 +819,8 @@ function linkExistingPotExpense(i){
 function potDebit(i){try{const v=prompt('實際從銀行支付的金額（不會另建交易）');if(v===null)return;const old=potModel(S);S.pots=potSpend(old,i,cents(v),'manual:'+uid());if(!save()){S.pots=old;return}renderPots()}catch(e){toast(e.message,true)}}
 function renderPots(){const p=potModel(S),money=n=>n===null?'未設定':(n/100).toFixed(2);const el=$('pot-panel');el.innerHTML='<h3 class="font-bold">🐷 虛擬存錢筒 · Mode C</h3><p class="text-xs">測試版：手動更新銀行結餘；可連結已有支出並一次扣款；已手動扣款的支出勿再連結。</p>';const field=(label,value,fn)=>{const l=document.createElement('label');l.className='block text-xs';l.textContent=label;const input=document.createElement('input');input.type='number';input.step='0.01';input.className='border rounded p-2 w-full';input.value=value;input.onchange=()=>fn(input.value);l.append(input);el.append(l)};field('銀行結餘 HK$',p.bank===null?'':p.bank/100,v=>potEdit(0,'bank',v));const r=document.createElement('p');r.textContent='HSBC Cash Pool：HK$ '+money(reserve(p));el.append(r);p.items.forEach((x,i)=>{const h=document.createElement('h4');h.className='font-bold';h.textContent=x.name;el.append(h);field('結餘',x.balance/100,v=>potEdit(i,'balance',v));field('每月分配',x.monthly/100,v=>potEdit(i,'monthly',v));const d=document.createElement('p');d.textContent='欠後備金 HK$ '+money(x.debt);el.append(d);const b=document.createElement('button');b.type='button';b.className='underline';b.textContent='手動扣款';b.onclick=()=>potDebit(i);el.append(b);const link=document.createElement('button');link.type='button';link.className='underline ml-3';link.textContent='連結已有支出';link.onclick=()=>linkExistingPotExpense(i);el.append(link)});const total=document.createElement('p');total.textContent='每月分配合計 HK$ '+money(p.items.reduce((a,x)=>a+x.monthly,0))+' / 64000.00';el.append(total);if(potMonthDue(p,ld())){const reminder=document.createElement('p');reminder.className='text-sm font-bold';reminder.textContent='今日係月初，請核對銀行結餘及確認本月分配。';el.append(reminder)}const btn=document.createElement('button');btn.type='button';btn.className='bg-brand-600 text-white rounded-xl p-2 w-full';btn.disabled=!!p.months[ld().slice(0,7)];btn.textContent=btn.disabled?'本月已分配':'確認本月分配';btn.onclick=confirmPotAllocation;el.append(btn)}
 function renderSettings(){
- if(!$('pot-panel')){const el=document.createElement('div');el.id='pot-panel';el.className='bg-white border rounded-2xl p-3 space-y-2';$('view-settings').prepend(el)}renderPots();
+ // Keep the existing backup initialization, without rendering the savings pots in Settings.
+ potModel(S);
  $('identity-seg').innerHTML=P.map(role=>`<button type="button" onclick="setMyRole('${role}')" class="py-2.5 rounded-xl border text-xs font-bold ${myRole===role?'border-brand-600 bg-brand-50 text-brand-700':'border-slate-200 bg-white text-slate-600'}" aria-pressed="${myRole===role}">${role}</button>`).join('');
  renderRecurring();
  const t=$('nc-type').value,p=$('nc-parent').value;
