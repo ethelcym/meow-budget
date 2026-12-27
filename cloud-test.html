@@ -907,6 +907,11 @@ function validatePots(p){
   if(x.priorMonths!==undefined&&(!Array.isArray(x.priorMonths)||x.priorMonths.some((m,i,a)=>!month(m)||!historyKeys.has(m)||a.indexOf(m)!==i)))throw Error('存錢筒新增前月份紀錄無效');
   names.add(x.name);
  }
+ // An optional one-month draft does not change the recurring plan or history.
+ if(p.monthPlan!==undefined&&p.monthPlan!==null){
+  const d=p.monthPlan,seen=new Set();
+  if(!d||!month(d.month)||(d.target!==null&&(!money(d.target)||d.target<=0))||!Array.isArray(d.allocations)||d.allocations.length!==names.size||d.allocations.some(a=>{if(!a||!names.has(a.name)||seen.has(a.name)||!money(a.amount)||a.amount<0)return true;seen.add(a.name);return false}))throw Error('本月個別分配設定無效');
+ }
  if(!Array.isArray(p.advances)){p.advances=[];for(const x of p.items)if(x.debt>0)p.advances.push({id:'legacy:'+x.name,name:x.name,txId:null,original:x.debt,outstanding:x.debt})}
  if(p.reversedPayments===undefined)p.reversedPayments=[];
  if(!Array.isArray(p.reversedPayments)||p.reversedPayments.some((id,i,a)=>typeof id!=='string'||!id||a.indexOf(id)!==i))throw Error('交易回補紀錄無效');
@@ -939,6 +944,28 @@ function potMonthDue(p,date){if(typeof date!=='string'||!/^[0-9]{4}-(0[1-9]|1[0-
 function potModel(state){if(!state.pots)state.pots={bank:null,items:[{name:'Spending Pool',balance:0,monthly:0,debt:0},{name:'HSBC Insurance Saving',balance:0,monthly:0,debt:0},{name:'Student Loan',balance:0,monthly:0,debt:0}],months:{},advances:[]};return state.pots}
 function cents(v){if(String(v).trim()==='')throw Error('請輸入金額');const n=Number(v);if(!Number.isFinite(n)||!Number.isSafeInteger(Math.round(n*100)))throw Error('金額無效');return Math.round(n*100)}
 function reserve(p){return p.bank===null?null:p.bank-p.items.reduce((a,x)=>a+x.balance,0)}
+function monthPotPlan(p,month){
+ const d=p.monthPlan;
+ if(d&&d.month===month&&!p.months[month])return {target:d.target,allocations:d.allocations,override:true};
+ return {target:p.target===undefined?6400000:p.target,allocations:p.items.map(x=>({name:x.name,amount:x.monthly})),override:false};
+}
+function setMonthPotPlan(p,month,action,index,value){
+ validatePots(p);
+ if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)||p.months[month])throw Error('已分配月份不能修改');
+ const next=JSON.parse(JSON.stringify(p));
+ if(action==='start'){
+  if(next.monthPlan?.month!==month)next.monthPlan={month,target:next.target===undefined?6400000:next.target,allocations:next.items.map(x=>({name:x.name,amount:x.monthly}))};
+ }else if(action==='cancel'){
+  if(next.monthPlan?.month===month)delete next.monthPlan;
+ }else{
+  if(next.monthPlan?.month!==month)throw Error('請先啟用本月個別設定');
+  if(!Number.isSafeInteger(value)||value<0)throw Error('金額無效');
+  if(action==='target'){if(value<=0)throw Error('每月總額必須大於零');next.monthPlan.target=value}
+  else if(action==='amount'){const x=next.items[index],a=x&&next.monthPlan.allocations.find(a=>a.name===x.name);if(!a)throw Error('存錢筒不存在');a.amount=value}
+  else throw Error('欄位無效');
+ }
+ return validatePots(next);
+}
 function createCustomPot(p,name,icon,balance,monthly){
  const next=JSON.parse(JSON.stringify(p));validatePots(next);
  name=String(name??'').trim().normalize('NFC');
@@ -949,10 +976,31 @@ function createCustomPot(p,name,icon,balance,monthly){
  if(!Number.isSafeInteger(balance)||balance<0||!Number.isSafeInteger(monthly)||monthly<0)throw Error('結餘或每月分配金額無效');
  if(balance>0&&(next.bank===null||reserve(next)<balance))throw Error('請先設定銀行結餘，並確保後備金足夠分配初始結餘');
  next.items.push({name,icon,balance,monthly,debt:0,priorMonths:Object.keys(next.months).sort()});
+ if(next.monthPlan)next.monthPlan.allocations.push({name,amount:0});
  return validatePots(next);
 }
 function potSpend(p,index,amount,reference,transactionId=reference||null){validatePots(p);if(p.bank===null||!Number.isSafeInteger(amount)||amount<=0||amount>p.bank)throw Error('金額或銀行結餘無效');const next=JSON.parse(JSON.stringify(p)),x=next.items[index];if(!x)throw Error('存錢筒不存在');if(x.name==='HSBC Insurance Saving')x.balance-=amount;else{const own=Math.min(Math.max(x.balance,0),amount),advance=amount-own;if(advance>Math.max(0,reserve(next)))throw Error('後備金不足');x.balance-=own;x.debt+=advance;if(advance>0){const id=reference||('manual:'+uid());if(next.advances.some(a=>a.id===id))throw Error('墊支識別碼重複');next.advances.push({id,name:x.name,txId:transactionId,original:advance,outstanding:advance})}}next.bank-=amount;validatePots(next);return next}
-function allocatePots(p,month){validatePots(p);if(p.bank===null)throw Error('請先設定銀行結餘');if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(month))throw Error('月份無效');if(p.months[month])throw Error('本月已分配');const target=p.target===undefined?6400000:p.target;if(!Number.isSafeInteger(target)||target<=0)throw Error('請先設定個人每月分配總額');if(p.items.some(x=>!Number.isSafeInteger(x.monthly)||x.monthly<0||!Number.isSafeInteger(x.debt)||x.debt<0)||p.items.reduce((a,x)=>a+x.monthly,0)!==target)throw Error('分配合計必須等於個人每月總額');const required=p.items.reduce((a,x)=>a+x.monthly-Math.min(x.monthly,x.debt),0);if(reserve(p)<required)throw Error('後備金不足，請先核對銀行結餘');const next=JSON.parse(JSON.stringify(p)),allocations=[];for(const x of next.items){let repay=Math.min(x.monthly,x.debt),remaining=repay;const repaymentRefs=[];for(const a of next.advances){if(a.name!==x.name||remaining<=0)continue;const paid=Math.min(a.outstanding,remaining);if(paid>0){a.outstanding-=paid;remaining-=paid;repaymentRefs.push({advanceId:a.id,amount:paid})}}if(remaining!==0)throw Error('墊支明細不足以核對還款');x.debt-=repay;x.balance+=x.monthly-repay;allocations.push({name:x.name,amount:x.monthly,repaid:repay,repayments:repaymentRefs})}next.months[month]={total:target,allocations};validatePots(next);return next}
+function allocatePots(p,month){
+ validatePots(p);
+ if(p.bank===null)throw Error('請先設定銀行結餘');
+ if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(month))throw Error('月份無效');
+ if(p.months[month])throw Error('本月已分配');
+ const plan=monthPotPlan(p,month),target=plan.target,amountByName=new Map(plan.allocations.map(a=>[a.name,a.amount]));
+ if(!Number.isSafeInteger(target)||target<=0)throw Error('請先設定個人每月分配總額');
+ if(p.items.some(x=>!Number.isSafeInteger(amountByName.get(x.name))||amountByName.get(x.name)<0||!Number.isSafeInteger(x.debt)||x.debt<0)||plan.allocations.reduce((a,x)=>a+x.amount,0)!==target)throw Error('分配合計必須等於個人每月總額');
+ const required=p.items.reduce((a,x)=>{const n=amountByName.get(x.name);return a+n-Math.min(n,x.debt)},0);
+ if(reserve(p)<required)throw Error('後備金不足，請先核對銀行結餘');
+ const next=JSON.parse(JSON.stringify(p)),allocations=[];
+ for(const x of next.items){
+  const amount=amountByName.get(x.name);let repay=Math.min(amount,x.debt),remaining=repay;const repaymentRefs=[];
+  for(const a of next.advances){if(a.name!==x.name||remaining<=0)continue;const paid=Math.min(a.outstanding,remaining);if(paid>0){a.outstanding-=paid;remaining-=paid;repaymentRefs.push({advanceId:a.id,amount:paid})}}
+  if(remaining!==0)throw Error('墊支明細不足以核對還款');
+  x.debt-=repay;x.balance+=amount-repay;allocations.push({name:x.name,amount,repaid:repay,repayments:repaymentRefs});
+ }
+ next.months[month]={total:target,allocations};
+ if(next.monthPlan?.month===month)delete next.monthPlan;
+ validatePots(next);return next;
+}
 function linkPotExpense(p,tx,index){
  if(!tx||typeof tx.id!=='string'||!tx.id||tx.type!=='expense')throw Error('只可連結有效支出');
  if(tx.potPayment)throw Error('此交易已扣存錢筒，不可重複扣款');
@@ -1115,8 +1163,14 @@ async function mutatePrivate(change,message,requireShared=false){
 }
 function usePersonalPreset(){
  if(!privateState||privateState.pots.items.length||Object.keys(privateState.pots.months).length||privateState.pots.bank!==null||privateState.links.length)return toast('已有私人資料，不能覆蓋。',true);
- if(!confirm('使用原有三個預設存錢筒及每月 HK$64,000 計劃？只會套用到目前登入帳戶。'))return;
- mutatePrivate(s=>{s.pots=potModel({});s.pots.target=6400000;return s},'已套用私人預設');
+ if(!confirm('加入原有三個常用存錢筒？每月總額由你自己設定，只會套用到目前登入帳戶。'))return;
+ mutatePrivate(s=>{
+  if(s.pots.items.length||Object.keys(s.pots.months).length||s.pots.bank!==null||s.links.length)throw Error('已有私人資料，不能覆蓋。');
+  const target=s.pots.target??null,monthPlan=s.pots.monthPlan;
+  s.pots=potModel({});s.pots.target=target;
+  if(monthPlan)s.pots.monthPlan={...monthPlan,allocations:s.pots.items.map(x=>({name:x.name,amount:0}))};
+  return s;
+ },'已加入常用存錢筒，請設定你的每月總額');
 }
 function submitCustomPot(){let n,icon,b,m;try{n=$('new-pot-name').value;icon=$('new-pot-icon').value;b=cents($('new-pot-balance').value);m=cents($('new-pot-monthly').value)}catch(e){return toast(e.message,true)}mutatePrivate(s=>{s.pots=createCustomPot(s.pots,n,icon,b,m);return s},'已新增私人存錢筒')}
 function potEdit(i,field,value){
@@ -1130,10 +1184,17 @@ function potEdit(i,field,value){
   return s;
  });
 }
+function editMonthPlan(month,action,index=0,value=null){
+ if(month!==ld().slice(0,7))return toast('月份已轉換，請重新載入存錢筒',true);
+ let n=value;try{if(action==='target'||action==='amount')n=cents(value)}catch(e){return toast(e.message,true)}
+ if(action==='cancel'&&!confirm('取消本月個別設定，改用你的每月預設？尚未分配的臨時金額將不會保留。'))return;
+ mutatePrivate(s=>{if(month!==ld().slice(0,7))throw Error('月份已轉換，請重新載入存錢筒');s.pots=setMonthPotPlan(s.pots,month,action,index,n);return s},action==='cancel'?'本月已改用每月預設':'已儲存本月個別設定');
+}
 function confirmPotAllocation(){
  if(!privateState)return;
- const p=privateState.pots,m=ld().slice(0,7);if(!confirm('確認 '+m+' 分配 '+money((p.target||0)/100)+'？優先償還後備金。'))return;
- mutatePrivate((s,confirmed)=>{if(privateIssues.length||privateLinksForBook(s,householdId).length&&!confirmed)throw Error('請先同步及核對已連結的共同支出');s.pots=allocatePots(s.pots,m);return s},'本月私人分配完成');
+ const p=privateState.pots,m=ld().slice(0,7),plan=monthPotPlan(p,m);
+ if(!confirm('確認 '+m+' 分配 '+money((plan.target||0)/100)+'？優先償還後備金。'))return;
+ mutatePrivate((s,confirmed)=>{if(m!==ld().slice(0,7))throw Error('月份已轉換，請重新核對分配');if(privateIssues.length||privateLinksForBook(s,householdId).length&&!confirmed)throw Error('請先同步及核對已連結的共同支出');s.pots=allocatePots(s.pots,m);return s},'本月私人分配完成');
 }
 function potDebit(i){
  const v=prompt('實際從銀行支付的金額（不會另建共同交易）');if(v===null)return;
@@ -1171,28 +1232,44 @@ function renderPots(auto=true){
  el.innerHTML='<div class="flex items-center justify-between gap-2"><h3 class="font-bold">🔒 私人存錢筒 · Mode C</h3><button type="button" onclick="refreshPrivatePots()" class="text-xs underline text-brand-700">重新載入</button></div><p id="private-status" class="text-xs text-slate-600" role="status"></p>';
  updatePrivateStatus();
  if(!privateState||privateOwner!==cloudUser?.id){if(auto&&!privateBusy)refreshPrivatePots();return}
- const p=privateState.pots,money=n=>n===null||n===undefined?'未設定':(n/100).toFixed(2);
+ const p=privateState.pots,m=ld().slice(0,7),history=p.months[m],plan=monthPotPlan(p,m),money=n=>n===null||n===undefined?'未設定':(n/100).toFixed(2);
  const disabled=privateBusy||!!privateError;
  const add=(tag,txt,cls='')=>{const n=document.createElement(tag);n.textContent=txt;n.className=cls;el.append(n);return n};
  const button=(txt,fn,cls='underline text-brand-700 font-semibold',blocked=false)=>{const b=add('button',txt,cls);b.type='button';b.onclick=fn;b.disabled=disabled||blocked;return b};
  const field=(label,value,fn)=>{const l=add('label',label,'block text-xs font-semibold');const input=document.createElement('input');input.type='number';input.step='0.01';input.inputMode='decimal';input.className='mt-1 border rounded-xl p-2 w-full';input.value=value;input.disabled=disabled;input.onchange=()=>fn(input.value);l.append(input)};
  add('p','只限你本人帳戶可讀寫；私人結餘、分配及連結不會存入共同帳本。','text-xs text-slate-600');
- if(!p.items.length&&!Object.keys(p.months).length&&p.bank===null&&!privateState.links.length)button('套用原有三個存錢筒及 HK$64,000 預設',usePersonalPreset,'w-full rounded-xl bg-brand-50 p-2 text-brand-700 font-bold text-sm');
- field('個人每月分配總額 HK$',p.target===null?'':p.target/100,v=>potEdit(0,'target',v));
+ if(!p.items.length&&!Object.keys(p.months).length&&p.bank===null&&!privateState.links.length)button('加入三個常用存錢筒（總額自行設定）',usePersonalPreset,'w-full rounded-xl bg-brand-50 p-2 text-brand-700 font-bold text-sm');
+ field('我的每月預設分配總額 HK$',p.target===null?'':p.target/100,v=>potEdit(0,'target',v));
+ add('p','每人獨立設定。可隨時調整預設，未分配月份沿用；已分配紀錄不會變更。','text-xs text-slate-600');
+ add('h4',m+' 本月分配','font-bold border-t pt-2');
+ if(history){add('p','本月實際已分配 HK$ '+money(history.total)+'；調整預設只影響未來分配。','text-sm font-semibold text-emerald-700')}
+ else if(plan.override){
+  field('本月個別分配總額 HK$',plan.target===null?'':plan.target/100,v=>editMonthPlan(m,'target',0,v));
+  button('取消本月個別設定，改用每月預設',()=>editMonthPlan(m,'cancel'),'w-full rounded-xl bg-slate-100 p-2 text-slate-700 font-bold text-sm');
+ }else{
+  add('p','本月沿用每月預設 HK$ '+money(plan.target),'text-sm font-semibold');
+  button('只調整本月分配金額',()=>editMonthPlan(m,'start'),'w-full rounded-xl border border-brand-200 bg-brand-50 p-2 text-brand-700 font-bold text-sm');
+ }
  field('銀行結餘 HK$',p.bank===null?'':p.bank/100,v=>potEdit(0,'bank',v));
  add('p','我的後備金（Cash Pool）：HK$ '+money(reserve(p)),'font-semibold text-sm');
  const detail=document.createElement('details');detail.className='rounded-xl border border-brand-200 bg-brand-50 p-3';detail.innerHTML='<summary class="cursor-pointer text-sm font-bold text-brand-700">＋ 新增存錢筒</summary><form class="mt-3 space-y-3" onsubmit="event.preventDefault();submitCustomPot()"><label class="block text-xs font-semibold">名稱<input id="new-pot-name" required maxlength="40" class="mt-1 w-full rounded-xl border bg-white p-2 text-sm" placeholder="例如：Travel Fund"></label><label class="block text-xs font-semibold">圖示<select id="new-pot-icon" class="mt-1 w-full rounded-xl border bg-white p-2 text-sm">'+POT_ICONS.map(icon=>'<option value="'+icon+'">'+icon+'</option>').join('')+'</select></label><div class="grid grid-cols-2 gap-2"><label class="block text-xs font-semibold">初始結餘 HK$<input id="new-pot-balance" required type="number" min="0" step="0.01" inputmode="decimal" value="0" class="mt-1 w-full rounded-xl border bg-white p-2 text-sm"></label><label class="block text-xs font-semibold">每月分配 HK$<input id="new-pot-monthly" required type="number" min="0" step="0.01" inputmode="decimal" value="0" class="mt-1 w-full rounded-xl border bg-white p-2 text-sm"></label></div><p class="text-xs text-slate-600">初始結餘由自己的後備金劃分，不改變銀行總額。</p><button type="submit" class="w-full rounded-xl bg-brand-600 py-2 text-sm font-bold text-white" '+(disabled?'disabled':'')+'>確認新增</button></form>';el.append(detail);
  p.items.forEach((x,i)=>{
   add('h4',(x.icon?x.icon+' ':'')+x.name,'font-bold pt-3 border-t');
-  field('結餘 HK$',x.balance/100,v=>potEdit(i,'balance',v));field('每月分配 HK$',x.monthly/100,v=>potEdit(i,'monthly',v));add('p','欠後備金 HK$ '+money(x.debt),'text-sm');
+  field('結餘 HK$',x.balance/100,v=>potEdit(i,'balance',v));field('每月預設分配 HK$',x.monthly/100,v=>potEdit(i,'monthly',v));
+  if(!history&&plan.override)field('本月個別分配 HK$',plan.allocations.find(a=>a.name===x.name).amount/100,v=>editMonthPlan(m,'amount',i,v));
+  if(history){const allocation=history.allocations.find(a=>a.name===x.name);if(allocation)add('p','本月已分配 HK$ '+money(allocation.amount),'text-xs text-emerald-700')}
+  add('p','欠後備金 HK$ '+money(x.debt),'text-sm');
   button('手動扣款',()=>potDebit(i),'underline text-brand-700',privateIssues.length>0);button('連結已有支出',()=>linkExistingPotExpense(i),'underline text-brand-700 ml-3',privateIssues.length>0||!sharedConfirmed());
  });
- const total=p.items.reduce((a,x)=>a+x.monthly,0);
- add('p','每月分配合計 HK$ '+money(total)+' / '+money(p.target),'font-semibold text-sm');
- if(total!==p.target||p.target===null)add('p','請先設定並調整每月分配總額。','text-xs font-bold text-amber-800');
- if(potMonthDue(p,ld()))add('p','本月尚未分配，請核對銀行結餘及確認。','text-sm font-bold');
+ const defaultTotal=p.items.reduce((a,x)=>a+x.monthly,0),total=plan.allocations.reduce((a,x)=>a+x.amount,0);
+ add('p','預設分配合計 HK$ '+money(defaultTotal)+' / '+money(p.target),'font-semibold text-sm');
+ if(defaultTotal!==p.target||p.target===null)add('p','請核對每月預設總額與各存錢筒的預設分配。','text-xs font-bold text-amber-800');
+ if(!history){add('p','本月分配合計 HK$ '+money(total)+' / '+money(plan.target)+(plan.override?'（只限本月）':''),'font-semibold text-sm');
+  if(total!==plan.target||plan.target===null)add('p','本月各存錢筒分配合計必須等於本月總額。','text-xs font-bold text-amber-800');
+  if(potMonthDue(p,ld()))add('p','本月尚未分配，請核對銀行結餘及確認。','text-sm font-bold');
+ }
  if(!sharedConfirmed()&&privateState.links.length)add('p','共同帳本未確認同步，私人連結暫不調整。','text-xs text-amber-800');
- button(p.months[ld().slice(0,7)]?'本月已分配':'確認本月分配',confirmPotAllocation,'bg-brand-600 text-white rounded-xl p-2 w-full',!!p.months[ld().slice(0,7)]||p.target===null||total!==p.target||privateIssues.length>0||(!sharedConfirmed()&&privateState.links.length>0));
+ button(history?'本月已分配':'確認本月分配',confirmPotAllocation,'bg-brand-600 text-white rounded-xl p-2 w-full',!!history||plan.target===null||total!==plan.target||privateIssues.length>0||(!sharedConfirmed()&&privateState.links.length>0));
  if(privateIssues.length){add('h4','需要核對的私人交易','font-bold text-amber-800');privateIssues.forEach(issue=>{add('p',issue.message,'text-xs text-amber-800');button('解除連結並回補',()=>cancelPrivateLink(issue.book,issue.txId))})}
  add('h4','私人備份','font-bold border-t pt-3');add('p','備份只含目前登入帳戶的私人資料，不包含其他帳戶。請勿分享備份。','text-xs text-slate-600');
  const bk=document.createElement('textarea');bk.id='private-bk';bk.rows=4;bk.className='w-full rounded-xl border p-2 text-xs font-mono';bk.placeholder='私人 JSON 備份內容';el.append(bk);
