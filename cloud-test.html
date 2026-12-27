@@ -32,7 +32,7 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 </style>
 </head>
 <body>
-<div id="test-banner" style="position:sticky;top:0;z-index:99;background:#fff3cd;color:#795500;text-align:center;font-size:12px;padding:6px;font-weight:700">🧪 獨立雲端測試版｜Private 存錢筒｜只連接測試 Supabase</div>
+<div id="test-banner" style="position:sticky;top:0;z-index:99;background:#fff3cd;color:#795500;text-align:center;font-size:12px;padding:6px;font-weight:700">🧪 獨立雲端測試版｜只連接測試 Supabase</div>
 
 <div id="auth-gate" class="hidden fixed inset-0 z-[100] bg-brand-800/95 p-4 flex items-center justify-center">
   <div class="w-full max-w-sm bg-white rounded-3xl p-5 shadow-2xl space-y-4">
@@ -168,7 +168,7 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
       <div class="bg-white p-4 rounded-3xl border border-slate-100 shadow-sm space-y-2"><div class="font-bold text-sm">現有分類架構</div><p class="text-[11px] text-slate-400">有交易嘅分類唔會刪除，會「封存」（唔再顯示喺記帳選項，舊紀錄保留）。</p><div id="cat-tree" class="space-y-2"></div></div>
       <div class="bg-white p-4 rounded-3xl border border-slate-100 shadow-sm space-y-3"><div class="font-bold text-sm">🔁 週期性交易</div><p class="text-[11px] text-slate-500">建立每週、每月或每年重複嘅預設交易。到期只會建立「待確認」項目，撳入帳後先計入實際支出／收入；同一系列同一日期不會重複建立。</p><button type="button" onclick="addRecurring()" class="w-full bg-brand-600 text-white font-bold py-2.5 rounded-xl text-xs">＋ 新增週期交易</button><div id="recurring-list" class="space-y-2"></div><div class="font-bold text-xs pt-2 border-t">待確認交易</div><div id="planned-list" class="space-y-2"></div></div>
       <div class="bg-white p-4 rounded-3xl border border-slate-100 shadow-sm space-y-2"><div class="font-bold text-sm">💾 備份 / 匯入 / 匯出</div>
-        <p class="text-[11px] text-slate-500">只匯出共用帳本。私人存錢筒必須在 🐷 分頁另行備份；清除網站資料前請先備份。</p>
+        <p class="text-[11px] text-slate-500">只匯出共用帳本。存錢筒資料請在 🐷 分頁另行備份；清除網站資料前請先備份。</p>
         <textarea id="bk" rows="5" class="w-full bg-slate-50 border border-slate-200 rounded-xl p-2 text-[11px] font-mono" placeholder="備份內容會顯示喺度，複製後自行保存；要匯入就貼上 JSON 再撳匯入"></textarea>
         <div class="grid grid-cols-3 gap-2 text-xs font-bold"><button type="button" onclick="downloadBackup()" class="py-2 rounded-xl bg-brand-50 text-brand-700 border border-brand-200">下載 JSON</button><button type="button" onclick="showCSV()" class="py-2 rounded-xl bg-brand-50 text-brand-700 border border-brand-200">CSV</button><button type="button" onclick="importBackup()" class="py-2 rounded-xl bg-slate-800 text-white">匯入</button></div>
       </div>
@@ -220,7 +220,7 @@ function hasLegacyPrivateData(s){
  return !p||p.bank!==null||!Array.isArray(p.items)||p.items.length!==3||p.items.some((x,i)=>!x||x.name!==names[i]||x.balance!==0||x.monthly!==0||x.debt!==0)||!p.months||Object.keys(p.months).length!==0||(p.advances!==undefined&&(!Array.isArray(p.advances)||p.advances.length!==0))||(p.reversedPayments!==undefined&&(!Array.isArray(p.reversedPayments)||p.reversedPayments.length!==0));
 }
 function normalizeState(s){
- if(hasLegacyPrivateData(s))throw Error('舊版帳本含私人存錢筒資料，已停止共用匯入／同步，請先保留原備份並確認歸屬。');
+ if(hasLegacyPrivateData(s))throw Error('舊版帳本含個人存錢筒資料，已停止共用匯入／同步，請先保留原備份並確認歸屬。');
  if(s&&s.pots!==undefined)delete s.pots;
  if(Array.isArray(s?.tx))s.tx.forEach(t=>{if(t&&t.potPayment===null)delete t.potPayment});
  const validDate=v=>{if(typeof v!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(v))return false;const d=new Date(v+'T00:00:00Z');return Number.isFinite(d.getTime())&&d.toISOString().slice(0,10)===v};
@@ -1076,7 +1076,7 @@ function reconcilePrivateState(state,book,txs){
     const r=revisePotExpense(next.pots,current.entry,{id:current.entry.id,type:'expense',amount:Number(tx.amount)});
     next.pots=r.pots;current.entry=r.tx;
    }
-  }catch(e){issues.push({book,txId:l.txId,message:'共同交易已更改，但私人存錢筒未能安全調整：'+e.message})}
+  }catch(e){issues.push({book,txId:l.txId,message:'共同交易已更改，但你的存錢筒未能安全調整：'+e.message})}
  }
  return {state:normalizePrivateState(next),issues};
 }
@@ -1172,7 +1172,7 @@ function usePersonalPreset(){
   return s;
  },'已加入常用存錢筒，請設定你的每月總額');
 }
-function submitCustomPot(){let n,icon,b,m;try{n=$('new-pot-name').value;icon=$('new-pot-icon').value;b=cents($('new-pot-balance').value);m=cents($('new-pot-monthly').value)}catch(e){return toast(e.message,true)}mutatePrivate(s=>{s.pots=createCustomPot(s.pots,n,icon,b,m);return s},'已新增私人存錢筒')}
+function submitCustomPot(){let n,icon,b,m;try{n=$('new-pot-name').value;icon=$('new-pot-icon').value;b=cents($('new-pot-balance').value);m=cents($('new-pot-monthly').value)}catch(e){return toast(e.message,true)}mutatePrivate(s=>{s.pots=createCustomPot(s.pots,n,icon,b,m);return s},'已新增存錢筒')}
 function potEdit(i,field,value){
  let n;try{n=cents(value)}catch(e){return toast(e.message,true)}
  mutatePrivate(s=>{
@@ -1198,7 +1198,7 @@ function confirmPotAllocation(){
 }
 function potDebit(i){
  const v=prompt('實際從銀行支付的金額（不會另建共同交易）');if(v===null)return;
- mutatePrivate((s,confirmed)=>{if(privateIssues.length||privateLinksForBook(s,householdId).length&&!confirmed)throw Error('請先同步及核對已連結的共同支出');s.pots=potSpend(s.pots,i,cents(v),'manual:'+uid());return s},'已扣除私人存錢筒');
+ mutatePrivate((s,confirmed)=>{if(privateIssues.length||privateLinksForBook(s,householdId).length&&!confirmed)throw Error('請先同步及核對已連結的共同支出');s.pots=potSpend(s.pots,i,cents(v),'manual:'+uid());return s},'已扣除存錢筒金額');
 }
 function linkExistingPotExpense(i){
  if(!privateState||!sharedConfirmed())return toast('請先等共同帳本完成同步',true);
@@ -1206,7 +1206,7 @@ function linkExistingPotExpense(i){
  const book=householdId,used=new Set(privateLinksForBook(privateState,book).map(x=>x.txId));
  const choices=S.tx.filter(t=>t.type==='expense'&&!used.has(t.id)).slice(0,30);
  if(!choices.length)return toast('沒有未連結支出',true);
- const answer=prompt('選擇已記錄、尚未扣私人存錢筒的支出編號：\n'+choices.map((t,j)=>(j+1)+'. '+t.date+' HK$'+t.amount+' '+(t.note||'')).join('\n'));if(answer===null)return;
+ const answer=prompt('選擇已記錄、尚未扣除存錢筒金額的支出編號：\n'+choices.map((t,j)=>(j+1)+'. '+t.date+' HK$'+t.amount+' '+(t.note||'')).join('\n'));if(answer===null)return;
  const n=Number(answer);if(!Number.isInteger(n)||n<1||n>choices.length)return toast('選擇無效',true);
  const tx=choices[n-1];if(!confirm('確認此支出由你自己嘅資金支付、尚未手動扣款？只會連結你目前登入的私人帳戶。'))return;
  mutatePrivate((s,confirmed)=>{if(!confirmed||householdId!==book||privateIssues.length)throw Error('共同帳本正在同步或需要核對');const now=confirmed.tx.find(t=>t.id===tx.id);if(!now||now.type!=='expense'||Number(now.amount)!==Number(tx.amount))throw Error('交易已更新，請重新選擇');return addPrivateLink(s,book,now,i)},'已連結私人支出',true);
@@ -1223,13 +1223,13 @@ function importPrivateBackup(){
   const raw=JSON.parse($('private-bk').value);
   if(raw.kind!=='meow-private-pots'||raw.owner!==cloudUser?.id||raw.owner!==privateOwner)throw Error('備份並非目前登入帳戶的私人備份');
   const next=normalizePrivateState(clonePrivate(raw.state));
-  if(!confirm('匯入會覆蓋目前登入帳戶的私人存錢筒，請先備份。確定？'))return;
+  if(!confirm('匯入會覆蓋目前登入帳戶的存錢筒資料，請先備份。確定？'))return;
   mutatePrivate(()=>next,'私人備份已還原');
  }catch(e){toast(e.message,true)}
 }
 function renderPots(auto=true){
  const el=$('pot-panel');if(!el)return;
- el.innerHTML='<div class="flex items-center justify-between gap-2"><h3 class="font-bold">🔒 私人存錢筒 · Mode C</h3><button type="button" onclick="refreshPrivatePots()" class="text-xs underline text-brand-700">重新載入</button></div><p id="private-status" class="text-xs text-slate-600" role="status"></p>';
+ el.innerHTML='<div class="flex items-center justify-between gap-2"><h3 class="font-bold">🐷 存錢筒</h3><button type="button" onclick="refreshPrivatePots()" class="text-xs underline text-brand-700">重新載入</button></div><p id="private-status" class="text-xs text-slate-600" role="status"></p>';
  updatePrivateStatus();
  if(!privateState||privateOwner!==cloudUser?.id){if(auto&&!privateBusy)refreshPrivatePots();return}
  const p=privateState.pots,m=ld().slice(0,7),history=p.months[m],plan=monthPotPlan(p,m),money=n=>n===null||n===undefined?'未設定':(n/100).toFixed(2);
@@ -1335,7 +1335,7 @@ function buildFreshStartState(source){
  clean.planned=[];
  return clean;
 }
-function resetAll(){if(!confirm('確定要重置共用帳本並恢復範例數據？私人存錢筒不會重置；已連結的共用交易可能需要核對。此操作不能復原，請先備份。'))return;const old=S;S=defaults();if(!save()){S=old;return}resetForm();U.cat=null;U.type='expense';U.group=myRole;U.bGroup='共同';U.rGroup='合計';toast('已恢復範例數據');render()}
+function resetAll(){if(!confirm('確定要重置共用帳本並恢復範例數據？你的存錢筒不會重置；已連結的共用交易可能需要核對。此操作不能復原，請先備份。'))return;const old=S;S=defaults();if(!save()){S=old;return}resetForm();U.cat=null;U.type='expense';U.group=myRole;U.bGroup='共同';U.rGroup='合計';toast('已恢復範例數據');render()}
 $('tx-date').value=ld();
 loadMyRole();
 render();
