@@ -44,6 +44,7 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
     <label class="block text-xs font-semibold text-slate-500">密碼（至少 8 位）</label>
     <input id="auth-password" type="password" autocomplete="current-password" placeholder="輸入密碼" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-3 text-sm">
     <button id="auth-login" type="button" onclick="authAction('login')" class="w-full bg-brand-600 text-white font-bold py-3 rounded-xl">登入</button>
+    <button id="auth-forgot" type="button" onclick="requestPasswordReset()" class="w-full text-brand-700 font-bold py-2 rounded-xl text-sm underline">忘記密碼？</button>
     <button id="auth-signup" type="button" onclick="authAction('signup')" class="w-full bg-brand-50 text-brand-700 border border-brand-200 font-bold py-3 rounded-xl">建立新帳戶</button>
     <div class="border-t pt-3 space-y-2">
       <p class="text-xs font-bold text-slate-700">雙人共用帳本</p>
@@ -53,6 +54,22 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
       <button type="button" onclick="createHousehold()" class="w-full text-brand-700 font-bold py-2.5 rounded-xl text-sm border border-brand-200">建立新共用帳本</button>
     </div>
     <p class="text-[10px] leading-4 text-slate-400">雲端版需要你自行建立 Supabase 專案並設定資料庫。登入資料由 Supabase Auth 管理；請勿把 service_role key 放入此頁面。</p>
+  </div>
+</div>
+
+<div id="recovery-gate" class="hidden fixed inset-0 z-[110] bg-brand-800/95 p-4 flex items-center justify-center overflow-y-auto">
+  <div class="w-full max-w-sm bg-white rounded-3xl p-5 shadow-2xl space-y-4">
+    <div class="text-center"><div class="text-4xl">🐱🔐</div><h1 class="text-xl font-extrabold mt-2">重設密碼</h1><p class="text-xs text-slate-500 mt-1">保留原有帳戶及帳本</p></div>
+    <div id="recovery-message" role="status" aria-live="polite" class="text-xs rounded-xl p-3 bg-slate-50 text-slate-700">正在驗證電郵內的重設連結…</div>
+    <form id="recovery-form" class="hidden space-y-3" onsubmit="event.preventDefault();submitRecoveryPassword()">
+      <p id="recovery-account" class="text-xs text-slate-600 break-all"></p>
+      <label for="recovery-password" class="block text-xs font-semibold text-slate-500">新密碼（至少 8 位）</label>
+      <input id="recovery-password" type="password" autocomplete="new-password" minlength="8" required class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-3 text-sm">
+      <label for="recovery-confirm" class="block text-xs font-semibold text-slate-500">再次輸入新密碼</label>
+      <input id="recovery-confirm" type="password" autocomplete="new-password" minlength="8" required class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-3 text-sm">
+      <button id="recovery-submit" type="submit" class="w-full bg-brand-600 text-white font-bold py-3 rounded-xl">儲存新密碼</button>
+    </form>
+    <button id="recovery-back" type="button" onclick="exitRecovery()" class="w-full text-brand-700 font-bold py-2 rounded-xl text-sm underline">返回登入（登出此瀏覽器）</button>
   </div>
 </div>
 
@@ -249,14 +266,111 @@ const cloudReady = () => !!(
 function setCloudStatus(msg,ok=true){$('cloud-status').classList.remove('hidden');$('cloud-status-text').textContent=(ok?'☁️ ':'⚠️ ')+msg}
 function authMessage(msg,ok=false){const el=$('auth-message');el.textContent=msg;el.className='text-xs rounded-xl p-3 '+(ok?'bg-emerald-50 text-emerald-800':'bg-red-50 text-red-700')}
 function showAuth(){ $('auth-gate').classList.remove('hidden');$('cloud-status').classList.add('hidden');if(!cloudReady())$('auth-config-warning').classList.remove('hidden')}
-function hideAuth(){ $('auth-gate').classList.add('hidden');$('cloud-status').classList.remove('hidden')}
+function hideAuth(){ if(recoveryMode)return;$('auth-gate').classList.add('hidden');$('cloud-status').classList.remove('hidden')}
+const RECOVERY_REDIRECT='https://ethelcym.github.io/meow-budget/cloud-test.html?recovery=1';
+const RECOVERY_LOGIN='https://ethelcym.github.io/meow-budget/cloud-test.html';
+let recoveryMode=false,recoveryOwner=null,recoveryBusy=false,recoveryComplete=false,resetRequestBusy=false,recoveryCheckTimer=null;
+function isRecoveryLocation(location){
+ const q=new URLSearchParams(location.search),h=new URLSearchParams(location.hash.slice(1));
+ return q.get('recovery')==='1'||h.get('type')==='recovery'||q.get('type')==='recovery';
+}
+function recoveryMessage(msg,ok=false){
+ const el=$('recovery-message');el.textContent=msg;el.className='text-xs rounded-xl p-3 '+(ok?'bg-emerald-50 text-emerald-800':'bg-slate-50 text-slate-700');
+}
+function showRecovery(){
+ $('auth-gate').classList.add('hidden');$('cloud-status').classList.add('hidden');$('recovery-gate').classList.remove('hidden');
+ $('app-shell').inert=true;
+}
+function clearRecoveryFields(){
+ $('recovery-password').value='';$('recovery-confirm').value='';
+}
+function invalidateRecovery(){
+ recoveryOwner=null;clearRecoveryFields();$('recovery-account').textContent='';$('recovery-form').classList.add('hidden');
+ if(!recoveryComplete)recoveryMessage('重設連結無效、已使用或已過期。請返回登入，重新要求電郵連結。');
+}
+function enterRecovery(session){
+ recoveryMode=true;showRecovery();
+ if(recoveryCheckTimer){clearTimeout(recoveryCheckTimer);recoveryCheckTimer=null}
+ if(!session?.user?.id){invalidateRecovery();return}
+ if(recoveryComplete||recoveryBusy)return;
+ clearPrivateContext();cloudUser=null;householdId=null;
+ if(cloudPollTimer){clearInterval(cloudPollTimer);cloudPollTimer=null}
+ if(cloudTimer){clearTimeout(cloudTimer);cloudTimer=null}
+ if(cloudChannel){const channel=cloudChannel;cloudChannel=null;setTimeout(()=>cloudClient.removeChannel(channel),0)}
+ recoveryOwner=session.user.id;clearRecoveryFields();
+ $('recovery-account').textContent='重設帳戶：'+(session.user.email||'已驗證的電郵帳戶');
+ $('recovery-form').classList.remove('hidden');recoveryMessage('電郵連結已驗證，請設定新密碼。',true);
+}
+async function requestPasswordReset(){
+ if(recoveryMode||resetRequestBusy||cloudUser)return;
+ if(!cloudReady()||!cloudClient)return authMessage('尚未連接雲端，請稍後重試。');
+ const input=$('auth-email'),email=input.value.trim();
+ if(!email||!input.checkValidity())return authMessage('請先輸入原有帳戶的有效電郵地址，再按「忘記密碼」。');
+ resetRequestBusy=true;$('auth-forgot').disabled=true;
+ try{
+  const {error}=await cloudClient.auth.resetPasswordForEmail(email,{redirectTo:RECOVERY_REDIRECT});
+  if(error)throw error;
+  authMessage('如果此電郵已登記並可接收重設郵件，請查看收件箱及垃圾郵件，再按電郵連結。請勿重複提交。',true);
+ }catch(e){authMessage('暫時未能寄出重設郵件。請稍後再試，或聯絡管理員檢查電郵設定。')}
+ finally{resetRequestBusy=false;$('auth-forgot').disabled=false}
+}
+async function submitRecoveryPassword(){
+ if(!recoveryMode||!recoveryOwner||recoveryBusy||recoveryComplete)return;
+ const password=$('recovery-password').value,confirmPassword=$('recovery-confirm').value;
+ if(password.length<8)return recoveryMessage('新密碼至少需要 8 位。');
+ if(password!==confirmPassword)return recoveryMessage('兩次輸入的密碼不一致。');
+ const owner=recoveryOwner;
+ recoveryBusy=true;$('recovery-submit').disabled=true;$('recovery-back').disabled=true;
+ try{
+  const {data,error}=await cloudClient.auth.getSession();
+  if(error||!data?.session||data.session.user.id!==owner||recoveryOwner!==owner){invalidateRecovery();return}
+  const {data:updated,error:updateError}=await cloudClient.auth.updateUser({password});
+  if(updateError)throw updateError;
+  if(updated?.user?.id!==owner){invalidateRecovery();return}
+  recoveryComplete=true;recoveryOwner=null;clearRecoveryFields();$('recovery-form').classList.add('hidden');
+  recoveryMessage('新密碼已儲存！請按下方返回登入，使用原有電郵及新密碼。',true);
+  $('recovery-back').textContent='使用新密碼登入';
+ }catch(e){recoveryMessage('未能儲存新密碼。請確認密碼符合要求、連結仍有效，然後重試。')}
+ finally{recoveryBusy=false;$('recovery-submit').disabled=false;$('recovery-back').disabled=false}
+}
+async function exitRecovery(){
+ if(!recoveryMode||recoveryBusy)return;
+ recoveryBusy=true;$('recovery-back').disabled=true;
+ try{
+  if(cloudClient){const {error}=await cloudClient.auth.signOut({scope:'local'});if(error)throw error}
+  clearPrivateContext();clearRecoveryFields();recoveryOwner=null;cloudUser=null;householdId=null;
+  window.location.replace(RECOVERY_LOGIN);
+ }catch(e){recoveryMessage('未能安全登出此瀏覽器。請檢查網絡後再按返回登入。')}
+ finally{recoveryBusy=false;$('recovery-back').disabled=false}
+}
 function initCloud(){
- if(!cloudReady()){showAuth();return}
+ recoveryMode=isRecoveryLocation(window.location);
+ if(recoveryMode)showRecovery();
+ if(!cloudReady()){if(recoveryMode)invalidateRecovery();else showAuth();return}
  cloudClient=window.supabase.createClient(CLOUD_CONFIG.url,CLOUD_CONFIG.anonKey);
- cloudClient.auth.getSession().then(({data,error})=>{if(error)throw error;if(data.session)onSignedIn(data.session.user);else showAuth()}).catch(e=>{showAuth();authMessage('連接失敗：'+e.message)});
- cloudClient.auth.onAuthStateChange((event,session)=>{if(session&&(!cloudUser||cloudUser.id!==session.user.id))setTimeout(()=>onSignedIn(session.user),0);else if(!session){clearPrivateContext();cloudUser=null;householdId=null;showAuth()}});
+ cloudClient.auth.onAuthStateChange((event,session)=>{
+  if(event==='PASSWORD_RECOVERY'){enterRecovery(session);return}
+  if(recoveryMode){
+   if((event==='SIGNED_OUT'||(recoveryOwner&&session&&session.user.id!==recoveryOwner))&&!recoveryComplete)invalidateRecovery();
+   return;
+  }
+  if(session&&(!cloudUser||cloudUser.id!==session.user.id))setTimeout(()=>onSignedIn(session.user),0);
+  else if(!session){clearPrivateContext();cloudUser=null;householdId=null;showAuth()}
+ });
+ cloudClient.auth.getSession().then(({data,error})=>{
+  if(recoveryMode){
+   if(!recoveryOwner&&!recoveryComplete){
+    if(error)invalidateRecovery();
+    else recoveryCheckTimer=setTimeout(()=>{if(!recoveryOwner&&!recoveryComplete)invalidateRecovery()},1500);
+   }
+   return;
+  }
+  if(error)throw error;
+  if(data.session)onSignedIn(data.session.user);else showAuth();
+ }).catch(e=>{if(recoveryMode)invalidateRecovery();else{showAuth();authMessage('連接失敗：'+e.message)}});
 }
 async function authAction(action){
+ if(recoveryMode)return;
  if(!cloudReady())return authMessage('請先在 HTML 設定 CLOUD_CONFIG，並按 README 完成 Supabase 資料庫設定。');
  const email=$('auth-email').value.trim(),password=$('auth-password').value;
  if(!email||!password)return authMessage('請輸入電郵地址及密碼。');
@@ -269,14 +383,17 @@ async function authAction(action){
  if(result.data.session)await onSignedIn(result.data.user);
 }
 async function onSignedIn(user){
+ if(recoveryMode)return;
  clearPrivateContext();cloudUser=user;householdId=null;cloudRevision=0;cloudLocalDirty=false;cloudConflict=false;loadMyRole();showAuth();setCloudStatus('已登入 '+user.email+'，正在尋找共用帳本…');
  if(legacyPrivateHold){showAuth();authMessage('本機仍有舊版私人資料；已保留原始資料並暫停同步。請先聯絡管理員確認遷移。');return}
  try{
   const {data:members,error}=await cloudClient.from('household_members').select('household_id').eq('user_id',user.id).limit(1);
   if(error)throw error;
+  if(recoveryMode||cloudUser?.id!==user.id)return;
   if(!members||!members.length){setCloudStatus('已登入；請建立帳本或輸入邀請碼加入',false);$('auth-gate').classList.remove('hidden');return}
   householdId=members[0].household_id;
   await pullCloudState();
+  if(recoveryMode||cloudUser?.id!==user.id)return;
   if(!cloudLocalDirty&&!cloudConflict)cacheConfirmedSnapshot();
   hideAuth();
   subscribeCloud();
