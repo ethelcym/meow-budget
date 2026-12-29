@@ -32,7 +32,7 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 </style>
 </head>
 <body>
-<div id="test-banner" style="position:sticky;top:0;z-index:99;background:#fff3cd;color:#795500;text-align:center;font-size:12px;padding:6px;font-weight:700">🧪 獨立雲端測試版｜只連接測試 Supabase</div>
+<div id="test-banner" style="position:sticky;top:0;z-index:99;background:#fff3cd;color:#795500;text-align:center;font-size:12px;padding:6px;font-weight:700">🧪 測試版｜分攤扣款 B2 <button type="button" onclick="reloadTestBuild()" style="margin-left:6px;text-decoration:underline;font-size:12px">重新載入最新版</button></div>
 
 <div id="auth-gate" class="hidden fixed inset-0 z-[100] bg-brand-800/95 p-4 flex items-center justify-center">
   <div class="w-full max-w-sm bg-white rounded-3xl p-5 shadow-2xl space-y-4">
@@ -106,7 +106,7 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
         </div>
         <div><label class="text-xs font-semibold text-slate-500">主分類</label><div id="cat-chips" class="grid grid-cols-3 gap-2 mt-1 max-h-48 overflow-y-auto hs p-1"></div></div>
         <div id="sub-box" class="hidden bg-brand-50/40 p-3 rounded-2xl border border-brand-100 space-y-2"><div class="text-xs font-bold text-brand-800">🔀 想再細分嗎？</div><div id="sub-chips" class="flex flex-wrap gap-2"></div></div>
-        <div id="payment-box" class="rounded-2xl border border-brand-100 bg-white p-3 space-y-1"><label for="tx-pot" class="text-xs font-semibold text-slate-600">🐷 付款來源（我的存錢筒）</label><select id="tx-pot" class="w-full border border-slate-200 rounded-xl p-2.5 text-sm" onchange="U.potChoice=this.value;renderPaymentPicker()"></select><p id="tx-pot-hint" class="text-xs text-slate-500" role="status"></p></div>
+        <div id="payment-box" class="rounded-2xl border border-brand-100 bg-white p-3 space-y-1"><label for="tx-pot" class="text-xs font-semibold text-slate-600">🐷 付款來源（我的存錢筒）</label><select id="tx-pot" class="w-full border border-slate-200 rounded-xl p-2.5 text-sm" onchange="U.potChoice=this.value;renderPaymentPicker()"></select><p id="tx-pot-hint" class="text-xs font-semibold text-brand-700" role="status"></p><p id="last-payment-receipt" class="hidden text-xs text-emerald-800 border-t border-emerald-100 pt-2" role="status"></p></div>
         <div><label for="tx-date" class="text-xs font-semibold text-slate-500">日期</label><input type="date" id="tx-date" onchange="renderAlerts()" class="w-full bg-white border border-slate-200 rounded-xl px-3 py-2.5 text-sm"></div>
         <div><label for="tx-note" class="text-xs font-semibold text-slate-500">備註/商戶</label><input type="text" id="tx-note" maxlength="200" placeholder="例如: 日式拉麵" class="w-full bg-white border border-slate-200 rounded-xl px-3 py-2.5 text-sm"></div>
         <div id="inline-recurring" class="rounded-2xl border border-brand-100 bg-brand-50/40 p-3 space-y-2">
@@ -254,7 +254,7 @@ let S=load();
    只可使用 anon/publishable key；絕不可放 service_role key。 */
 const CLOUD_CONFIG={url:'https://kixnyvgqtznjzdrvbweb.supabase.co',anonKey:'sb_publishable_mnJnmG3kx90oc6BXXwcu0g_B-Qtu36r'};
 let cloudClient=null,cloudUser=null,householdId=null,cloudTimer=null,cloudBusy=false,cloudChannel=null,cloudLocalDirty=false,cloudConflict=false,cloudSaveQueued=false,cloudRevision=null;
-let privateState=null,privateOwner=null,privateRevision=0,privateBusy=false,privateEpoch=0,privateError='',privateIssues=[],paymentBusy=false,paymentNotice='';
+let privateState=null,privateOwner=null,privateRevision=0,privateBusy=false,privateEpoch=0,privateError='',privateIssues=[],paymentBusy=false,paymentNotice='',lastPaymentReceipt='';
 
 
 const cloudReady = () => !!(
@@ -265,6 +265,13 @@ const cloudReady = () => !!(
 );
 
 
+// The main site's service worker is cache-first. A unique test-only URL
+// requests a fresh document without unregistering it or clearing user data.
+function reloadTestBuild(){
+ if(recoveryMode||paymentBusy||U.saving||cloudBusy||cloudLocalDirty)return toast('請先完成同步，再重新載入測試版。',true);
+ if(!navigator.onLine)return toast('請先恢復網絡連線。',true);
+ const url=new URL(location.href);url.searchParams.set('v','split-b2-'+Date.now());location.replace(url.href);
+}
 function setCloudStatus(msg,ok=true){$('cloud-status').classList.remove('hidden');$('cloud-status-text').textContent=(ok?'☁️ ':'⚠️ ')+msg}
 function authMessage(msg,ok=false){const el=$('auth-message');el.textContent=msg;el.className='text-xs rounded-xl p-3 '+(ok?'bg-emerald-50 text-emerald-800':'bg-red-50 text-red-700')}
 function showAuth(){ $('auth-gate').classList.remove('hidden');$('cloud-status').classList.add('hidden');if(!cloudReady())$('auth-config-warning').classList.remove('hidden')}
@@ -709,7 +716,7 @@ async function submitTx(){
  }
  const tx={id:U.editId||uid(),type:U.type,group:U.group,payer:U.type==='expense'?U.payer:null,shares,amount,categoryId:U.cat,subCategoryId:U.sub,date,note};
  if(U.saving||paymentBusy)return;
- U.saving=true;
+ lastPaymentReceipt='';U.saving=true;
  const wasEdit=!!U.editId,oldTx=S.tx,previous=wasEdit?oldTx.find(t=>t.id===U.editId):null;
  if(wasEdit&&!previous){U.saving=false;return toast('交易已更新或刪除，請重新選擇。',true)}
  if(previous?.recurringId){tx.recurringId=previous.recurringId;tx.recurringDueDate=previous.recurringDueDate}
@@ -726,6 +733,7 @@ async function submitTx(){
  const main=cat(U.cat),label=U.sub?`${main.name} > ${cat(U.sub).name}`:main.name;
  let message=`${wasEdit?'已更新':'已記錄'} ${label} ${money(amount)}`,warn=false;
  if(tx.type==='expense'){const m=date.slice(0,7),targets=tx.group==='共同'?P:[tx.group];for(const g of targets){const lim=Number((S.budgets[g]||{})[main.id])||0;if(lim>0){const s=spent(g,main.id,m),rem=lim-s;if(rem<0){message=`已記帳！【${g} - ${main.name}】超額 ${money(Math.abs(rem))}！`;warn=true;break}else if(s/lim>=.8){message=`已記帳！【${g} - ${main.name}】預算達 ${Math.round(s/lim*100)}%，尚餘 ${money(rem)}`;warn=true}}}}
+ if(choice.action==='private'&&lastPaymentReceipt)message+=' · '+lastPaymentReceipt;
  U.month=date.slice(0,7);toast(message,warn);if(typeof navigator!=='undefined'&&typeof navigator.vibrate==='function')navigator.vibrate(12);resetForm();U.saving=false;renderAdd();
 }
 function renderBudget(){
@@ -902,7 +910,7 @@ async function postPlanned(id){
  const tx={id:uid(),type:p.type,group:p.group,payer:p.type==='expense'?p.payer:null,amount:p.amount,categoryId:p.categoryId,subCategoryId:null,date:p.dueDate,note:p.note,recurringId:p.recurringId,recurringDueDate:p.dueDate};
  if(p.type==='expense'){if(p.group==='共同'){const cents=Math.round(p.amount*100),a=Math.round(Number(p.shares?.['Mrs Meow'])*100),b=Math.round(Number(p.shares?.['Mr Meow'])*100);tx.shares=Number.isFinite(a)&&Number.isFinite(b)&&a>=0&&b>=0&&a+b===cents?{'Mrs Meow':a/100,'Mr Meow':b/100}:{'Mrs Meow':Math.floor(cents/2)/100,'Mr Meow':(cents-Math.floor(cents/2))/100};}else tx.shares={ 'Mrs Meow':p.group==='Mrs Meow'?p.amount:0,'Mr Meow':p.group==='Mr Meow'?p.amount:0};}
  if(paymentBusy||U.saving)return;
- let choice;try{choice=paymentChoice(tx,null,U.plannedPotChoices[id]??null)}catch(e){return toast(e.message,true)}
+ lastPaymentReceipt='';let choice;try{choice=paymentChoice(tx,null,U.plannedPotChoices[id]??null)}catch(e){return toast(e.message,true)}
  U.saving=true;
  if(choice.action==='private'){
   const outcome=await startPaymentIntent({before:null,after:tx,source:choice.source,shareRole:choice.shareRole,recurring:null,plannedId:id});
@@ -911,7 +919,7 @@ async function postPlanned(id){
   S.tx.push(tx);p.status='posted';
   if(!save()){S.tx=S.tx.filter(t=>t.id!==tx.id);p.status='planned';U.saving=false;return}
  }
- delete U.plannedPotChoices[id];U.saving=false;toast('已確認入帳');if(navigator.vibrate)navigator.vibrate(12);renderSettings()
+ delete U.plannedPotChoices[id];U.saving=false;toast('已確認入帳'+(choice.action==='private'&&lastPaymentReceipt?' · '+lastPaymentReceipt:''));if(navigator.vibrate)navigator.vibrate(12);renderSettings()
 }
 
 const POT_ICONS=['🐷','✈️','🏠','🧾','🚗','🎁','🛟','🎓','💰','🩺'];
@@ -1065,7 +1073,7 @@ function normalizePrivateState(state){
  return state;
 }
 function clearPrivateContext(){
- privateEpoch++;privateState=null;privateOwner=null;privateRevision=0;privateBusy=false;privateError='';privateIssues=[];paymentNotice='';U.potChoice=null;U.plannedPotChoices=Object.create(null);
+ privateEpoch++;privateState=null;privateOwner=null;privateRevision=0;privateBusy=false;privateError='';privateIssues=[];paymentNotice='';lastPaymentReceipt='';U.potChoice=null;U.plannedPotChoices=Object.create(null);
  $('payment-pending-banner')?.classList.add('hidden');
  const el=$('pot-panel');if(el)el.innerHTML='';
 }
@@ -1218,6 +1226,7 @@ function fillPaymentSelect(el,previous,selected){
 function renderPaymentPicker(auto=true){
  const el=$('tx-pot'),box=$('payment-box'),hint=$('tx-pot-hint');if(!el||!box||!hint)return;
  box.classList.toggle('hidden',U.type!=='expense');if(U.type!=='expense')return;
+ const receipt=$('last-payment-receipt');if(receipt){receipt.textContent=ownPrivateReady()?lastPaymentReceipt:'';receipt.classList.toggle('hidden',!receipt.textContent)}
  const previous=U.editId?S.tx.find(t=>t.id===U.editId):null;
  const choice=fillPaymentSelect(el,previous,U.potChoice);
  hint.textContent=choice==='none'?'只記入帳本，不扣減我的存錢筒。':choice==='keep'?'保留原有扣款連結；已有連結嘅帳戶會按已同步交易更新。':!navigator.onLine?'離線時不能扣減存錢筒，可選不扣減存錢筒。':privateError?'私人資料尚未同步，請稍後重新載入。':!ownPrivateReady()?'正在載入你的存錢筒…':choice==='auto'?'先設定 Spending Pool，或選其他存錢筒／不扣減。':(U.group==='共同'?'共同支出只扣 '+selectedShareRole(previous)+' 的分攤金額；不會扣另一帳戶。':'個人支出扣全額；不足時按存錢筒原有規則處理。');
@@ -1327,7 +1336,10 @@ async function resumePaymentIntent(scope,row,confirmed){
 async function performPayment(spec=null){
  const scope=privateScope();
  if(!scope||!navigator.onLine||!sharedConfirmed()||paymentBusy||privateBusy){toast('請先完成共同帳本及存錢筒同步，再試一次。',true);return 'failed'}
- paymentBusy=true;privateBusy=true;paymentNotice='';$('app-shell').inert=true;
+ // Never start a new debit without the explicitly captured share identity.
+ // Legacy already-persisted journals can still be recovered safely.
+ if(spec&&spec.source!==null&&!P.includes(spec.shareRole)){toast('未確認個人分攤身份，已停止記帳及扣款。請重新載入最新版。',true);return 'failed'}
+ paymentBusy=true;privateBusy=true;paymentNotice='';lastPaymentReceipt='';$('app-shell').inert=true;
  let staged=false;
  try{
   let row=await readPrivateRow(scope);publishPrivateRow(scope,row);updatePrivateStatus();
@@ -1345,9 +1357,13 @@ async function performPayment(spec=null){
    row={state:pending,revision};staged=true;publishPrivateRow(scope,row);updatePrivateStatus();
   }else if(!row.state.pendingPayment){toast('沒有待同步付款');return 'done'}
   else staged=true;
+  const txId=row.state.pendingPayment?.txId;
   const result=await resumePaymentIntent(scope,row,confirmed);publishPrivateRow(scope,result.row);
   privateError='';paymentNotice=result.notice||'';
-  if(result.status==='done'){toast('已記帳及同步存錢筒');return 'done'}
+  if(result.status==='done'){
+   const link=result.row.state.links.find(l=>l.book===scope.book&&l.txId===txId);
+   lastPaymentReceipt=link?'本筆私人存錢筒扣款：'+money(link.entry.potPayment.amount/100)+' · '+link.entry.potPayment.name:'本筆不扣減我的存錢筒';
+   toast('已同步 · '+lastPaymentReceipt);return 'done'}
   if(result.status==='conflict'){toast(result.notice,true);return 'conflict'}
   toast('付款待同步，請按「繼續同步」，不要重複記帳。',true);return 'pending';
  }catch(e){
