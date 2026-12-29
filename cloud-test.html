@@ -22,6 +22,18 @@ body{display:flex;flex-direction:column;height:100vh;height:100dvh;overflow:hidd
 button,input,select,textarea{font:inherit}
 button{cursor:pointer}
 #test-banner{flex-shrink:0}
+#amount-pad[hidden]{display:none!important}
+#amount-pad{border:1px solid #c3dcd1;border-radius:16px;background:#edf4ef;padding:8px;margin-top:8px}
+#amount-pad .pad-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+#amount-pad button{min-height:44px;touch-action:manipulation;border-radius:10px;border:1px solid #dce6df;background:white;font-size:20px;font-weight:650;color:#233b30}
+#amount-pad button:active{background:#d9e9df;transform:scale(.97)}
+#amount-pad button.pad-op{background:#dcebe2;color:#205436}
+#amount-pad button.pad-action{font-size:14px;font-weight:700}
+#amount-pad button.pad-done{background:#2c6e49;color:white;border-color:#2c6e49}
+#amount-pad .pad-footer{display:grid;grid-template-columns:1fr 1fr 2fr;gap:6px;margin-top:6px}
+#tx-amount{caret-color:transparent;cursor:pointer}
+#amount-result{min-height:1.25em;text-align:right;font-size:12px;color:#2c6e49;font-weight:600}
+
 #app-shell{flex:1 1 0%;min-height:0;overflow:hidden}
 #app-shell>main{min-height:0;padding-bottom:.75rem;overscroll-behavior-y:contain}
 #app-shell>:not(main){flex-shrink:0}
@@ -32,7 +44,7 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 </style>
 </head>
 <body>
-<div id="test-banner" style="position:sticky;top:0;z-index:99;background:#fff3cd;color:#795500;text-align:center;font-size:12px;padding:6px;font-weight:700">🧪 測試版｜分攤扣款 B2 <button type="button" onclick="reloadTestBuild()" style="margin-left:6px;text-decoration:underline;font-size:12px">重新載入最新版</button></div>
+<div id="test-banner" style="position:sticky;top:0;z-index:99;background:#fff3cd;color:#795500;text-align:center;font-size:12px;padding:6px;font-weight:700">🧪 測試版｜B3 計數機・加速 <button type="button" onclick="reloadTestBuild()" style="margin-left:6px;text-decoration:underline;font-size:12px">重新載入最新版</button></div>
 
 <div id="auth-gate" class="hidden fixed inset-0 z-[100] bg-brand-800/95 p-4 flex items-center justify-center">
   <div class="w-full max-w-sm bg-white rounded-3xl p-5 shadow-2xl space-y-4">
@@ -91,7 +103,7 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
       <div id="add-warn" class="space-y-2"></div>
       <div id="type-seg" class="grid grid-cols-2 bg-slate-100 p-1 rounded-2xl"></div>
       <div class="bg-slate-50 p-4 rounded-3xl border border-slate-100 space-y-3">
-        <div><label for="tx-amount" class="text-xs font-semibold text-slate-500">金額 ($)</label><input type="text" inputmode="text" id="tx-amount" oninput="renderPaymentPicker(false)" placeholder="0.00" class="w-full bg-white border border-slate-200 rounded-2xl py-3 px-4 text-2xl font-bold focus:outline-none focus:border-brand-600"></div>
+        <div id="amount-entry"><label for="tx-amount" class="text-xs font-semibold text-slate-500">金額 ($)</label><input type="text" readonly inputmode="none" autocomplete="off" id="tx-amount" aria-controls="amount-pad" aria-expanded="false" onfocus="openAmountKeypad()" onclick="openAmountKeypad()" onkeydown="handleAmountKeydown(event)" onpaste="handleAmountPaste(event)" placeholder="0.00" class="w-full bg-white border border-slate-200 rounded-2xl py-3 px-4 text-2xl font-bold focus:outline-none focus:border-brand-600"><div id="amount-pad" role="group" aria-label="金額計數機" hidden><div id="amount-result" aria-live="polite"></div><div class="pad-grid"><button type="button" class="" onclick="amountKey('7')" >7</button><button type="button" class="" onclick="amountKey('8')" >8</button><button type="button" class="" onclick="amountKey('9')" >9</button><button type="button" class="pad-op" onclick="amountKey('÷')" aria-label="除">÷</button><button type="button" class="" onclick="amountKey('4')" >4</button><button type="button" class="" onclick="amountKey('5')" >5</button><button type="button" class="" onclick="amountKey('6')" >6</button><button type="button" class="pad-op" onclick="amountKey('×')" aria-label="乘">×</button><button type="button" class="" onclick="amountKey('1')" >1</button><button type="button" class="" onclick="amountKey('2')" >2</button><button type="button" class="" onclick="amountKey('3')" >3</button><button type="button" class="pad-op" onclick="amountKey('−')" aria-label="減">−</button><button type="button" class="" onclick="amountKey('.')" aria-label="小數點">.</button><button type="button" class="" onclick="amountKey('0')" >0</button><button type="button" class="pad-op" onclick="amountKey('back')" aria-label="刪除最後一位">⌫</button><button type="button" class="pad-op" onclick="amountKey('+')" aria-label="加">+</button></div><div class="pad-footer"><button type="button" class="pad-action" onclick="amountKey('clear')">清除</button><button type="button" class="pad-op" onclick="amountKey('=')">＝</button><button type="button" class="pad-action pad-done" onclick="amountKey('done')">完成</button></div></div></div>
         <div id="edit-note" class="hidden text-xs bg-amber-50 text-amber-800 rounded-xl p-2 flex justify-between"><span>✏️ 編輯中</span><button type="button" onclick="cancelEdit()" class="font-bold underline">取消</button></div>
         <div><label class="text-xs font-semibold text-slate-500">帳目歸屬</label><div id="group-seg" class="grid grid-cols-3 gap-2 mt-1"></div></div>
         <div id="payer-box" class="hidden"><label class="text-xs font-semibold text-slate-500">💳 實際付款人（用嚟結算）</label><div id="payer-seg" class="grid grid-cols-2 gap-2 mt-1"></div></div>
@@ -270,7 +282,7 @@ const cloudReady = () => !!(
 function reloadTestBuild(){
  if(recoveryMode||paymentBusy||U.saving||cloudBusy||cloudLocalDirty)return toast('請先完成同步，再重新載入測試版。',true);
  if(!navigator.onLine)return toast('請先恢復網絡連線。',true);
- const url=new URL(location.href);url.searchParams.set('v','split-b2-'+Date.now());location.replace(url.href);
+ const url=new URL(location.href);url.searchParams.set('v','b3-'+Date.now());location.replace(url.href);
 }
 function setCloudStatus(msg,ok=true){$('cloud-status').classList.remove('hidden');$('cloud-status-text').textContent=(ok?'☁️ ':'⚠️ ')+msg}
 function authMessage(msg,ok=false){const el=$('auth-message');el.textContent=msg;el.className='text-xs rounded-xl p-3 '+(ok?'bg-emerald-50 text-emerald-800':'bg-red-50 text-red-700')}
@@ -407,7 +419,7 @@ async function onSignedIn(user){
   hideAuth();
   subscribeCloud();
   setCloudStatus(cloudConflict?'本機未同步資料已保留；請先下載備份處理衝突':cloudLocalDirty?'本機修改等待同步':'雲端已同步 · '+user.email,!cloudConflict&&!cloudLocalDirty);
-  render();
+  render();if(privateScope()&&navigator.onLine)refreshPrivatePots(false);
  }catch(e){
   if(cloudUser?.id!==user.id)return;
   if(!navigator.onLine){
@@ -545,31 +557,46 @@ function scheduleCloudSave(){
  },700);
 }
 // Polling fallback for iOS Safari when Realtime websocket events are delayed or suspended.
-let cloudPollTimer=null;
+let cloudPollTimer=null,cloudPollBusy=false;
+const PRIVATE_IDLE_REFRESH_MS=15000;
+let privateRefreshAt=0,privateReconcileCheckpoint=null;
 async function pollCloudRevision(){
- if(paymentBusy||!cloudClient||!cloudUser||!householdId||cloudBusy||cloudLocalDirty||cloudConflict||document.hidden)return;
+ if(cloudPollBusy||paymentBusy||!cloudClient||!cloudUser||!householdId||cloudBusy||cloudLocalDirty||cloudConflict||document.hidden||!navigator.onLine)return;
+ const client=cloudClient,user=cloudUser.id,book=householdId,epoch=privateEpoch;
+ const matches=()=>client===cloudClient&&user===cloudUser?.id&&book===householdId&&epoch===privateEpoch;
+ cloudPollBusy=true;
  try{
-  const {data,error}=await cloudClient.from('app_state').select('revision').eq('household_id',householdId).maybeSingle();
-  if(error||!data)return;const polledRevision=validCloudRevision(data.revision);if(polledRevision===null||polledRevision<=Number(cloudRevision||0))return;
-  const {data:latest,error:readError}=await cloudClient.from('app_state').select('state,revision').eq('household_id',householdId).single();
-  if(readError||!latest)return;const latestRevision=validCloudRevision(latest.revision);if(latestRevision===null||latestRevision<=Number(cloudRevision||0))return;
-  if(paymentBusy||cloudLocalDirty||cloudBusy||cloudConflict)return;
+  const {data,error}=await client.from('app_state').select('revision').eq('household_id',book).maybeSingle();
+  if(error||!data||!matches()||paymentBusy||cloudLocalDirty||cloudBusy||cloudConflict)return;
+  const polledRevision=validCloudRevision(data.revision);if(polledRevision===null||polledRevision<=Number(cloudRevision||0))return;
+  const {data:latest,error:readError}=await client.from('app_state').select('state,revision').eq('household_id',book).single();
+  if(readError||!latest||!matches()||paymentBusy||cloudLocalDirty||cloudBusy||cloudConflict)return;
+  const latestRevision=validCloudRevision(latest.revision);if(latestRevision===null||latestRevision<=Number(cloudRevision||0))return;
   S=normalizeState(latest.state);cloudRevision=latestRevision;cacheConfirmedSnapshot();
   localStorage.setItem(K,JSON.stringify(S));render();setCloudStatus('已接收另一部裝置更新');
  }catch(e){console.error('雲端輪詢失敗',e)}
+ finally{cloudPollBusy=false}
+}
+function privateRefreshDue(){
+ if(document.hidden||paymentBusy||privateBusy||!privateScope()||!navigator.onLine)return false;
+ if(U.tab==='pots'&&document.activeElement?.closest?.('#pot-panel'))return false;
+ const urgent=!ownPrivateReady()||!!privateError||!!privateState?.pendingPayment||privateIssues.length>0||sharedConfirmed()&&privateReconcileCheckpoint?.shared!==cloudRevision;
+ if(urgent)return true;
+ // Keep the add form responsive while the user is keying in a calculation.
+ if(amountPadOpen&&U.tab==='add')return false;
+ return Date.now()-privateRefreshAt>=PRIVATE_IDLE_REFRESH_MS;
+}
+async function cloudPollTick(){
+ if(cloudLocalDirty&&!cloudConflict&&!cloudBusy&&cloudClient&&cloudUser&&householdId&&navigator.onLine)scheduleCloudSave();
+ else await pollCloudRevision();
+ if(privateRefreshDue())refreshPrivatePots(false);
 }
 function startCloudPolling(){
  if(cloudPollTimer)clearInterval(cloudPollTimer);
- cloudPollTimer=setInterval(()=>{
-  if(cloudLocalDirty&&!cloudConflict&&!cloudBusy&&cloudClient&&cloudUser&&householdId&&navigator.onLine)scheduleCloudSave();
-  else pollCloudRevision();
-  if(!paymentBusy&&!privateBusy&&privateScope()&&navigator.onLine&&(U.tab!=='pots'||!document.activeElement?.closest?.('#pot-panel')))refreshPrivatePots();
- },5000);
+ cloudPollTimer=setInterval(cloudPollTick,5000);
 }
-window.addEventListener('online',()=>{
- if(cloudLocalDirty&&!cloudConflict&&cloudClient&&cloudUser&&householdId)scheduleCloudSave();
-});
-document.addEventListener('visibilitychange',()=>{if(!document.hidden)pollCloudRevision()});
+window.addEventListener('online',()=>{cloudPollTick()});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)cloudPollTick()});
 function subscribeCloud(){
  if(!cloudClient||!householdId)return;
  if(cloudChannel)cloudClient.removeChannel(cloudChannel);
@@ -648,7 +675,7 @@ const seg=(items,act,fn)=>items.map(i=>`<button type="button" onclick="${fn}('${
 const catPath=t=>{const m=cat(t.categoryId)||{name:'未知分類'},s=cat(t.subCategoryId);return s?`${m.name} > ${s.name}`:m.name};
 let tt;
 function toast(msg,warn=false){$('toast-msg').textContent=(warn?'⚠️ ':'✅ ')+msg;$('toast').classList.add('on');clearTimeout(tt);tt=setTimeout(()=>$('toast').classList.remove('on'),3500)}
-function switchTab(t){const entering=t==='add'&&U.tab!=='add';U.tab=t;U.limit=50;render();const main=document.querySelector('main');if(main)main.scrollTop=0;if(entering){setTimeout(()=>{if(U.tab==='add')$('tx-amount').focus({preventScroll:true})},100)}}
+function switchTab(t){const entering=t==='add'&&U.tab!=='add';if(t!=='add')closeAmountKeypad();U.tab=t;U.limit=50;render();const main=document.querySelector('main');if(main)main.scrollTop=0;if(entering){setTimeout(()=>{if(U.tab==='add')$('tx-amount').focus({preventScroll:true})},100)}}
 function shiftMonth(d){let[y,m]=U.month.split('-').map(Number);m+=d;if(m<1){m=12;y--}if(m>12){m=1;y++}U.month=`${y}-${pad(m)}`;render()}
 function render(){
  TABS.forEach(([k])=> $('view-'+k).classList.toggle('hidden',k!==U.tab));
@@ -686,7 +713,7 @@ function renderAlerts(){
  if(w.length)$('banner-t').textContent=`【${w[0].g} - ${w[0].name}】${w[0].danger?'已爆預算':'預算達 '+Math.round(w[0].r*100)+'%'}`;
 }
 function toggleInlineRecurring(){ $('tx-repeat-options').classList.toggle('hidden',!$('tx-repeat').checked) }
-function resetForm(){ $('tx-repeat').checked=false;$('tx-repeat-frequency').value='monthly';$('tx-repeat-end').value='';toggleInlineRecurring();U.editId=null;U.potChoice=null;U.sub=null;if(U.type==='expense'){U.group=myRole;U.payer=myRole;U.splitMode='equal'};$('tx-amount').value='';$('tx-note').value='';$('tx-date').value=ld();$('banner').classList.add('hidden')}
+function resetForm(){ closeAmountKeypad();$('tx-repeat').checked=false;$('tx-repeat-frequency').value='monthly';$('tx-repeat-end').value='';toggleInlineRecurring();U.editId=null;U.potChoice=null;U.sub=null;if(U.type==='expense'){U.group=myRole;U.payer=myRole;U.splitMode='equal'};$('tx-amount').value='';$('tx-note').value='';$('tx-date').value=ld();$('banner').classList.add('hidden')}
 function cancelEdit(){resetForm();renderAdd()}
 async function submitTx(){
  const repeatEnabled=!U.editId&&$('tx-repeat').checked;
@@ -716,7 +743,7 @@ async function submitTx(){
  }
  const tx={id:U.editId||uid(),type:U.type,group:U.group,payer:U.type==='expense'?U.payer:null,shares,amount,categoryId:U.cat,subCategoryId:U.sub,date,note};
  if(U.saving||paymentBusy)return;
- lastPaymentReceipt='';U.saving=true;
+ closeAmountKeypad();lastPaymentReceipt='';U.saving=true;
  const wasEdit=!!U.editId,oldTx=S.tx,previous=wasEdit?oldTx.find(t=>t.id===U.editId):null;
  if(wasEdit&&!previous){U.saving=false;return toast('交易已更新或刪除，請重新選擇。',true)}
  if(previous?.recurringId){tx.recurringId=previous.recurringId;tx.recurringDueDate=previous.recurringDueDate}
@@ -1073,7 +1100,7 @@ function normalizePrivateState(state){
  return state;
 }
 function clearPrivateContext(){
- privateEpoch++;privateState=null;privateOwner=null;privateRevision=0;privateBusy=false;privateError='';privateIssues=[];paymentNotice='';lastPaymentReceipt='';U.potChoice=null;U.plannedPotChoices=Object.create(null);
+ privateEpoch++;privateRefreshAt=0;privateReconcileCheckpoint=null;closeAmountKeypad();privateState=null;privateOwner=null;privateRevision=0;privateBusy=false;privateError='';privateIssues=[];paymentNotice='';lastPaymentReceipt='';U.potChoice=null;U.plannedPotChoices=Object.create(null);
  $('payment-pending-banner')?.classList.add('hidden');
  const el=$('pot-panel');if(el)el.innerHTML='';
 }
@@ -1132,13 +1159,13 @@ function unlinkPrivate(state,book,id){
 // Reconcile only the authenticated owner's existing links. Other accounts
 // never receive the private role, source, balances, or linkage errors.
 function reconcilePrivateState(state,book,txs){
- let next=normalizePrivateState(clonePrivate(state));const issues=[];
+ let next=normalizePrivateState(clonePrivate(state));const issues=[],byId=new Map(txs.map(t=>[t.id,t]));
  for(const l of privateLinksForBook(next,book).slice()){
-  const tx=txs.find(t=>t.id===l.txId);
+  const tx=byId.get(l.txId);
   try{
    if(!tx||tx.type!=='expense'){next=unlinkPrivate(next,book,l.txId);continue}
-   const current=next.links.find(x=>x.book===book&&x.txId===l.txId);
-   updatePrivateDebit(next,current,privateDebitCents(tx,current.shareRole));
+   const cents=privateDebitCents(tx,l.shareRole);
+   if(cents!==l.entry.potPayment.amount){const current=next.links.find(x=>x.book===book&&x.txId===l.txId);updatePrivateDebit(next,current,cents)}
   }catch(e){issues.push({book,txId:l.txId,message:'共同交易已更改，但你的存錢筒未能安全調整：'+e.message})}
  }
  return {state:normalizePrivateState(next),issues};
@@ -1325,9 +1352,11 @@ async function resumePaymentIntent(scope,row,confirmed){
    let saved=null;try{saved=await scope.client.rpc('save_app_state',{p_household_id:scope.book,p_expected_revision:i.baseRevision,p_state:next})}catch(e){}
    if(!privateScopeMatches(scope))throw Error('登入身份已變更');
    const revision=!saved?.error&&validCloudRevision(saved?.data);
-   if(revision&&revision>i.baseRevision){knownCommit=true;confirmed={state:next,tx:next.tx,revision}}
-   // Lost response or conflict: inspect actual committed state, never blindly replay.
-   try{const latest=await readConfirmedShared(scope);if(latest&&latest.revision>=confirmed.revision)confirmed=latest}catch(e){if(!knownCommit)throw e}
+   if(revision===i.baseRevision+1){knownCommit=true;confirmed={state:next,tx:next.tx,revision}}
+   // An exact CAS acknowledgement is a confirmed write. Only ambiguous or
+   // failed acknowledgements need another round trip; later remote edits
+   // are reconciled through the normal Realtime/polling path.
+   else {const latest=await readConfirmedShared(scope);if(!latest||latest.revision<confirmed.revision)throw Error('未能確認付款版本');confirmed=latest}
   }
  }
  adoptConfirmedPayment(scope,confirmed);
@@ -1339,12 +1368,13 @@ async function performPayment(spec=null){
  // Never start a new debit without the explicitly captured share identity.
  // Legacy already-persisted journals can still be recovered safely.
  if(spec&&spec.source!==null&&!P.includes(spec.shareRole)){toast('未確認個人分攤身份，已停止記帳及扣款。請重新載入最新版。',true);return 'failed'}
- paymentBusy=true;privateBusy=true;paymentNotice='';lastPaymentReceipt='';$('app-shell').inert=true;
+ paymentBusy=true;privateBusy=true;paymentNotice='正在同步記帳及存錢筒…';lastPaymentReceipt='';$('app-shell').inert=true;renderPendingPayment();
  let staged=false;
  try{
-  let row=await readPrivateRow(scope);publishPrivateRow(scope,row);updatePrivateStatus();
+  // Independent read-only requests can safely run in parallel.
+  let [row,confirmed]=await Promise.all([readPrivateRow(scope),readConfirmedShared(scope)]);publishPrivateRow(scope,row);updatePrivateStatus();
   if(spec&&row.state.pendingPayment){staged=true;toast('已有一筆付款待同步，請先完成，避免重複記帳。',true);return 'failed'}
-  const confirmed=await readConfirmedShared(scope);if(!confirmed)throw Error('未能確認共同帳本最新版本');
+  if(!confirmed)throw Error('未能確認共同帳本最新版本');
   if(spec){
    if(confirmed.revision!==cloudRevision||canonicalPrivate(confirmed.state)!==canonicalPrivate(S)){adoptConfirmedPayment(scope,confirmed);throw Error('共同帳本已更新，請重新核對記帳資料')}
    const reconciled=reconcilePrivateState(row.state,scope.book,confirmed.tx);
@@ -1370,7 +1400,7 @@ async function performPayment(spec=null){
   if(privateScopeMatches(scope)){privateError=e.message||'未能確認付款同步';toast(staged?'付款待同步：'+privateError:privateError,true)}
   return staged?'pending':'failed';
  }finally{
-  paymentBusy=false;
+  paymentBusy=false;if(paymentNotice==='正在同步記帳及存錢筒…')paymentNotice='';
   if(!recoveryMode)$('app-shell').inert=false;
   if(privateScopeMatches(scope)){privateBusy=false;updatePrivateStatus();if(U.tab==='pots')renderPots(false)}
  }
@@ -1382,27 +1412,37 @@ function updatePrivateStatus(){
  const el=$('private-status');if(el)el.textContent=privateBusy?'正在與私人雲端同步…':privateError||'🔒 只限目前登入帳戶 · 私人雲端';
  renderPendingPayment();if(U.tab==='add')renderPaymentPicker(false);if(U.tab==='settings')renderPlannedPaymentPickers(false);
 }
-async function refreshPrivatePots(){
- const scope=privateScope();if(!scope||privateBusy)return;
- privateBusy=true;updatePrivateStatus();const oldOwner=privateOwner,oldRev=privateRevision,oldIssues=canonicalPrivate(privateIssues),oldError=privateError;
+async function refreshPrivatePots(force=true){
+ const scope=privateScope();if(!scope||privateBusy||paymentBusy)return;
+ privateBusy=true;const oldOwner=privateOwner,oldRev=privateRevision,oldIssues=canonicalPrivate(privateIssues),oldError=privateError;
+ if(force||!ownPrivateReady()||privateError||privateState?.pendingPayment)updatePrivateStatus();
  try{
   const row=await readPrivateRow(scope);if(!privateScopeMatches(scope))return;
-  privateState=row.state;privateRevision=row.revision;privateOwner=scope.user;privateError='';privateIssues=[];
+  privateRefreshAt=Date.now();
+  const changed=privateOwner!==scope.user||row.revision!==privateRevision;
+  privateState=row.state;privateRevision=row.revision;privateOwner=scope.user;privateError='';
+  if(changed){privateIssues=[];privateReconcileCheckpoint=null}
+  let confirmed=null;
   if(sharedConfirmed()&&privateState.pendingPayment){
-   const confirmed=await readConfirmedShared(scope);if(!privateScopeMatches(scope))return;
+   confirmed=await readConfirmedShared(scope);if(!privateScopeMatches(scope))return;
    if(confirmed){const result=await settlePaymentIntent(scope,{state:privateState,revision:privateRevision},confirmed,false);if(!privateScopeMatches(scope))return;privateState=result.row.state;privateRevision=result.row.revision;paymentNotice=result.notice||paymentNotice}
   }
-  if(sharedConfirmed()&&!privateState.pendingPayment&&privateLinksForBook(privateState,scope.book).length){
-   const confirmed=await readConfirmedShared(scope);if(!privateScopeMatches(scope))return;
-   if(confirmed){
-    const result=reconcilePrivateState(privateState,scope.book,confirmed.tx);
-    privateIssues=result.issues;
-    if(canonicalPrivate(result.state)!==canonicalPrivate(privateState)){
-     privateRevision=await writePrivateRow(scope,result.state,privateRevision);if(!privateScopeMatches(scope))return;privateState=result.state;
+  if(sharedConfirmed()&&!privateState.pendingPayment){
+   const links=privateLinksForBook(privateState,scope.book),stamp=privateReconcileCheckpoint;
+   if(!links.length){privateIssues=[];privateReconcileCheckpoint={shared:cloudRevision,private:privateRevision}}
+   else if(force||confirmed||!stamp||stamp.shared!==cloudRevision||stamp.private!==privateRevision||privateIssues.length){
+    confirmed=confirmed||await readConfirmedShared(scope);if(!privateScopeMatches(scope))return;
+    if(confirmed){
+     const result=reconcilePrivateState(privateState,scope.book,confirmed.tx);privateIssues=result.issues;
+     if(canonicalPrivate(result.state)!==canonicalPrivate(privateState)){
+      privateRevision=await writePrivateRow(scope,result.state,privateRevision);if(!privateScopeMatches(scope))return;privateState=result.state;
+     }
+     // Never skip reconciliation if the shared revision changes while reading.
+     privateReconcileCheckpoint=privateIssues.length?null:{shared:confirmed.revision,private:privateRevision};
     }
    }
   }
- }catch(e){if(privateScopeMatches(scope))privateError=e.message||'私人雲端連接失敗'}
+ }catch(e){if(privateScopeMatches(scope)){privateError=e.message||'私人雲端連接失敗';privateReconcileCheckpoint=null}}
  finally{
   if(privateScopeMatches(scope)){
    privateBusy=false;
@@ -1587,7 +1627,74 @@ function delCat(id){
  if(!confirm('確定刪除此分類？'))return;
  if(persistCategoryChange(()=>{S.cats=S.cats.filter(x=>x.id!==id);Object.values(S.budgets).forEach(b=>{if(b)delete b[id]})})){toast('分類已刪除');renderSettings()}
 }
-function parseAmount(raw){const s=String(raw).replace(/\s/g,'').replace(/×/g,'*').replace(/÷/g,'/');if(!/^\d+(?:\.\d+)?(?:[+*/-]\d+(?:\.\d+)?)*$/.test(s))return NaN;const tokens=s.match(/\d+(?:\.\d+)?|[+*/-]/g);let total=0,term=Number(tokens[0]),sign=1;for(let i=1;i<tokens.length;i+=2){const op=tokens[i],v=Number(tokens[i+1]);if(op==='*')term*=v;else if(op==='/')term/=v;else{total+=sign*term;term=v;sign=op==='+'?1:-1}}const result=total+sign*term;return Number.isFinite(result)?Math.round(result*100)/100:NaN}
+// Phone keypad is deliberately read-only: no IME, alphabetic or Chinese input.
+// Physical keyboards and paste only accept complete numeric expressions.
+let amountPadOpen=false;
+const AMOUNT_OPS=['+','−','×','÷'];
+function normalizeAmountText(raw){return String(raw).replace(/\s/g,'').replace(/\*/g,'×').replace(/\//g,'÷').replace(/-/g,'−')}
+function parseAmount(raw){
+ const s=normalizeAmountText(raw).replace(/×/g,'*').replace(/÷/g,'/').replace(/−/g,'-');
+ if(s.length>100||!/^\d+(?:\.\d*)?(?:[+*/-]\d+(?:\.\d*)?)*$/.test(s))return NaN;
+ const tokens=s.match(/\d+(?:\.\d*)?|[+*/-]/g);let total=0,term=Number(tokens[0]),sign=1;
+ for(let i=1;i<tokens.length;i+=2){const op=tokens[i],v=Number(tokens[i+1]);if(op==='*')term*=v;else if(op==='/')term/=v;else{total+=sign*term;term=v;sign=op==='+'?1:-1}}
+ const result=total+sign*term,cents=Math.round(result*100);return Number.isSafeInteger(cents)?cents/100:NaN;
+}
+function nextAmountText(raw,key){
+ let value=normalizeAmountText(raw);
+ if(!/^[0-9.+−×÷]*$/.test(value))value='';
+ if(key==='clear')return '';
+ if(key==='back')return value.slice(0,-1);
+ if(AMOUNT_OPS.includes(key)){
+  if(!value)return value;
+  if(AMOUNT_OPS.includes(value.slice(-1)))return value.slice(0,-1)+key;
+  return value.length<100?value+key:value;
+ }
+ if(!/^[0-9.]$/.test(key)||value.length>=100)return value;
+ const token=value.split(/[+−×÷]/).pop();
+ if(key==='.')return token.includes('.')?value:value+(token?'.':'0.');
+ if(token==='0')return value.slice(0,-1)+key;
+ return value+key;
+}
+function updateAmountKeypad(){
+ const input=$('tx-amount'),preview=$('amount-result');if(!input)return;
+ const v=parseAmount(input.value);
+ if(preview)preview.textContent=input.value&&Number.isFinite(v)?'= '+money(v):'';
+ if(U.tab==='add')renderPaymentPicker(false);
+}
+function openAmountKeypad(){
+ if(paymentBusy||U.saving||U.tab!=='add')return;
+ const pad=$('amount-pad'),input=$('tx-amount');if(!pad||!input)return;
+ amountPadOpen=true;pad.hidden=false;input.setAttribute('aria-expanded','true');updateAmountKeypad();
+}
+function closeAmountKeypad(){
+ amountPadOpen=false;const pad=$('amount-pad'),input=$('tx-amount');if(pad)pad.hidden=true;if(input)input.setAttribute('aria-expanded','false');
+}
+function amountKey(key){
+ if(paymentBusy||U.saving||U.tab!=='add')return;
+ const input=$('tx-amount');if(!input)return;
+ if(key==='='||key==='done'){
+  if(!input.value){if(key==='done')closeAmountKeypad();return}
+  const result=parseAmount(input.value);
+  if(!Number.isFinite(result)||result<0){toast('請輸入有效算式（不能除以零或得出負數）',true);return}
+  input.value=String(result);if(key==='done')closeAmountKeypad();
+ }else input.value=nextAmountText(input.value,key);
+ updateAmountKeypad();
+}
+function handleAmountKeydown(e){
+ if(e.ctrlKey||e.metaKey||e.altKey||e.key==='Tab')return;
+ const key=normalizeAmountText(e.key);
+ if(/^[0-9.]$/.test(key)||AMOUNT_OPS.includes(key)){e.preventDefault();openAmountKeypad();amountKey(key)}
+ else if(e.key==='Backspace'||e.key==='Delete'){e.preventDefault();amountKey(e.key==='Backspace'?'back':'clear')}
+ else if(e.key==='Enter'||e.key==='='){e.preventDefault();amountKey('=')}
+ else if(e.key==='Escape'){e.preventDefault();closeAmountKeypad()}
+ else if(e.key.length===1||e.isComposing)e.preventDefault();
+}
+function handleAmountPaste(e){
+ e.preventDefault();const text=normalizeAmountText(e.clipboardData?.getData('text')||'');
+ if(!text||!Number.isFinite(parseAmount(text))||text.length>100){toast('金額只可輸入數字、小數點及加減乘除',true);return}
+ $('tx-amount').value=text;openAmountKeypad();updateAmountKeypad();
+}
+document.addEventListener('pointerdown',e=>{if(amountPadOpen&&!e.target?.closest?.('#amount-entry'))closeAmountKeypad()});
 function downloadBackup(){const blob=new Blob([JSON.stringify(normalizeState(JSON.parse(JSON.stringify(S))),null,2)],{type:"application/json"});const url=URL.createObjectURL(blob);const a=document.createElement("a");a.href=url;a.download="meow-test-"+ld()+".json";document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);showBackup()}
 function showBackup(){$('bk').value=JSON.stringify(normalizeState(JSON.parse(JSON.stringify(S))),null,2);$('bk').focus();$('bk').select();toast('備份已生成，請複製並保存')}
 function csvCell(v){let s=String(v??'');if(/^[\s\u0000-\u001f]*[=+\-@]/.test(s))s="'"+s;return '"'+s.replace(/"/g,'""')+'"'}
