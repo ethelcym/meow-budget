@@ -4,6 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#2C6E49">
+<meta name="meow-release" content="1.0.0">
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="apple-touch-icon" sizes="180x180" href="https://ethelcym.github.io/meow-budget/icon-180.png">
 <title>喵喵記帳</title>
@@ -14,19 +15,37 @@ tailwind.config={theme:{extend:{colors:{brand:{50:'#F2F7F4',100:'#E1EDE6',200:'#
 <style>
 :root{color-scheme:light;box-sizing:border-box}
 html,body{height:100%;margin:0}
-body{padding-top:env(safe-area-inset-top,0px);background:#FAF8F5;color:#2D3748;font-family:system-ui,-apple-system,"Noto Sans HK",sans-serif}
+body{display:flex;flex-direction:column;height:100vh;height:100dvh;overflow:hidden;padding-top:env(safe-area-inset-top,0px);background:#FAF8F5;color:#2D3748;font-family:system-ui,-apple-system,"Noto Sans HK",sans-serif}
 *,*:before,*:after{box-sizing:inherit}
 .hs::-webkit-scrollbar{display:none}.hs{scrollbar-width:none}
 #toast{transition:all .25s;transform:translate(-50%,-150%);opacity:0}
 #toast.on{transform:translate(-50%,0);opacity:1}
 button,input,select,textarea{font:inherit}
 button{cursor:pointer}
+#amount-pad[hidden]{display:none!important}
+#amount-pad{border:1px solid #c3dcd1;border-radius:16px;background:#edf4ef;padding:8px;margin-top:8px}
+#amount-pad .pad-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+#amount-pad button{min-height:44px;touch-action:manipulation;border-radius:10px;border:1px solid #dce6df;background:white;font-size:20px;font-weight:650;color:#233b30}
+#amount-pad button:active{background:#d9e9df;transform:scale(.97)}
+#amount-pad button.pad-op{background:#dcebe2;color:#205436}
+#amount-pad button.pad-action{font-size:14px;font-weight:700}
+#amount-pad button.pad-done{background:#2c6e49;color:white;border-color:#2c6e49}
+#amount-pad .pad-footer{display:grid;grid-template-columns:1fr 1fr 2fr;gap:6px;margin-top:6px}
+#tx-amount{caret-color:transparent;cursor:pointer}
+#amount-result{min-height:1.25em;text-align:right;font-size:12px;color:#2c6e49;font-weight:600}
+
+#app-shell{flex:1 1 0%;min-height:0;overflow:hidden}
+#app-shell>main{min-height:0;padding-bottom:.75rem;overscroll-behavior-y:contain}
+#app-shell>:not(main){flex-shrink:0}
+#nav{grid-template-columns:repeat(6,minmax(0,1fr));padding-left:.25rem;padding-right:.25rem}
+#nav button{min-height:44px;justify-content:center;line-height:1.2;gap:2px}
+#nav button span:last-child{white-space:nowrap;font-size:11px}
 button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px solid #2C6E49;outline-offset:2px}
 </style>
 </head>
 <body>
 
-<div id="auth-gate" class="fixed inset-0 z-[100] bg-brand-800/95 p-4 flex items-center justify-center">
+<div id="auth-gate" class="hidden fixed inset-0 z-[100] bg-brand-800/95 p-4 flex items-center justify-center">
   <div class="w-full max-w-sm bg-white rounded-3xl p-5 shadow-2xl space-y-4">
     <div class="text-center"><div class="text-4xl">🐱💚</div><h1 class="text-xl font-extrabold mt-2">喵喵記帳・雲端版</h1><p class="text-xs text-slate-500 mt-1">雙人登入・共同同步</p></div>
     <div id="auth-config-warning" class="hidden text-xs bg-amber-50 border border-amber-200 text-amber-900 rounded-xl p-3">尚未設定 Supabase。請先按下載套件內 README 完成設定，再使用雲端登入。</div>
@@ -36,6 +55,7 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
     <label class="block text-xs font-semibold text-slate-500">密碼（至少 8 位）</label>
     <input id="auth-password" type="password" autocomplete="current-password" placeholder="輸入密碼" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-3 text-sm">
     <button id="auth-login" type="button" onclick="authAction('login')" class="w-full bg-brand-600 text-white font-bold py-3 rounded-xl">登入</button>
+    <button id="auth-forgot" type="button" onclick="requestPasswordReset()" class="w-full text-brand-700 font-bold py-2 rounded-xl text-sm underline">忘記密碼？</button>
     <button id="auth-signup" type="button" onclick="authAction('signup')" class="w-full bg-brand-50 text-brand-700 border border-brand-200 font-bold py-3 rounded-xl">建立新帳戶</button>
     <div class="border-t pt-3 space-y-2">
       <p class="text-xs font-bold text-slate-700">雙人共用帳本</p>
@@ -48,32 +68,69 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
   </div>
 </div>
 
-<div class="w-full max-w-md mx-auto bg-white h-full flex flex-col border-x border-slate-100 relative">
+<div id="recovery-gate" class="hidden fixed inset-0 z-[110] bg-brand-800/95 p-4 flex items-center justify-center overflow-y-auto">
+  <div class="w-full max-w-sm bg-white rounded-3xl p-5 shadow-2xl space-y-4">
+    <div class="text-center"><div class="text-4xl">🐱🔐</div><h1 class="text-xl font-extrabold mt-2">重設密碼</h1><p class="text-xs text-slate-500 mt-1">保留原有帳戶及帳本</p></div>
+    <div id="recovery-message" role="status" aria-live="polite" class="text-xs rounded-xl p-3 bg-slate-50 text-slate-700">正在驗證電郵內的重設連結…</div>
+    <form id="recovery-form" class="hidden space-y-3" onsubmit="event.preventDefault();submitRecoveryPassword()">
+      <p id="recovery-account" class="text-xs text-slate-600 break-all"></p>
+      <label for="recovery-password" class="block text-xs font-semibold text-slate-500">新密碼（至少 8 位）</label>
+      <input id="recovery-password" type="password" autocomplete="new-password" minlength="8" required class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-3 text-sm">
+      <label for="recovery-confirm" class="block text-xs font-semibold text-slate-500">再次輸入新密碼</label>
+      <input id="recovery-confirm" type="password" autocomplete="new-password" minlength="8" required class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-3 text-sm">
+      <button id="recovery-submit" type="submit" class="w-full bg-brand-600 text-white font-bold py-3 rounded-xl">儲存新密碼</button>
+    </form>
+    <button id="recovery-back" type="button" onclick="exitRecovery()" class="w-full text-brand-700 font-bold py-2 rounded-xl text-sm underline">返回登入（登出此瀏覽器）</button>
+  </div>
+</div>
+
+<div id="app-shell" class="w-full max-w-md mx-auto bg-white flex flex-col border-x border-slate-100 relative">
   <div id="toast" class="fixed top-4 left-1/2 z-50 w-11/12 max-w-sm pointer-events-none"><div id="toast-msg" role="status" aria-live="polite" class="bg-slate-900 text-white text-sm px-4 py-3 rounded-2xl shadow-xl"></div></div>
   <div id="cloud-status" class="hidden bg-brand-50 border-b border-brand-100 px-4 py-2 flex items-center justify-between gap-2 text-[11px]">
     <span id="cloud-status-text" class="text-brand-800 truncate">☁️ 正在連接雲端…</span>
     <button type="button" onclick="signOutCloud()" class="shrink-0 font-bold text-brand-700 underline">登出</button>
   </div>
+  <div id="payment-pending-banner" class="hidden bg-amber-50 border-b border-amber-200 px-3 py-2 text-xs text-amber-900 flex items-center justify-between gap-2"><span id="payment-pending-text"></span><button type="button" onclick="retryPendingPayment()" class="shrink-0 font-bold underline">繼續同步</button></div>
   <div id="banner" class="hidden bg-amber-50 border-b border-amber-200 px-4 py-2 text-xs text-amber-900 flex justify-between"><span id="banner-t" class="truncate"></span><button type="button" onclick="$('banner').classList.add('hidden')" class="ml-2 font-bold" aria-label="關閉提示">✕</button></div>
   <div id="monthbar" class="hidden px-4 pt-3 flex items-center justify-between">
     <button type="button" onclick="shiftMonth(-1)" aria-label="上一個月" class="w-9 h-9 rounded-xl bg-slate-100 font-bold">‹</button>
     <div class="text-center"><div id="month-label" class="font-bold text-slate-800"></div><button type="button" onclick="U.month=ld().slice(0,7);render()" class="text-[11px] text-brand-600">回到本月</button></div>
     <button type="button" onclick="shiftMonth(1)" aria-label="下一個月" class="w-9 h-9 rounded-xl bg-slate-100 font-bold">›</button>
   </div>
-  <main class="flex-1 overflow-y-auto hs">
+  <main class="flex-1 min-h-0 overflow-y-auto hs">
     <section id="view-add" class="p-4 space-y-3">
       <div id="add-warn" class="space-y-2"></div>
       <div id="type-seg" class="grid grid-cols-2 bg-slate-100 p-1 rounded-2xl"></div>
       <div class="bg-slate-50 p-4 rounded-3xl border border-slate-100 space-y-3">
+        <div id="amount-entry"><label for="tx-amount" class="text-xs font-semibold text-slate-500">金額 ($)</label><input type="text" readonly inputmode="none" autocomplete="off" id="tx-amount" aria-controls="amount-pad" aria-expanded="false" onfocus="openAmountKeypad()" onclick="openAmountKeypad()" onkeydown="handleAmountKeydown(event)" onpaste="handleAmountPaste(event)" placeholder="0.00" class="w-full bg-white border border-slate-200 rounded-2xl py-3 px-4 text-2xl font-bold focus:outline-none focus:border-brand-600"><div id="amount-pad" role="group" aria-label="金額計數機" hidden><div id="amount-result" aria-live="polite"></div><div class="pad-grid"><button type="button" class="" onclick="amountKey('7')" >7</button><button type="button" class="" onclick="amountKey('8')" >8</button><button type="button" class="" onclick="amountKey('9')" >9</button><button type="button" class="pad-op" onclick="amountKey('÷')" aria-label="除">÷</button><button type="button" class="" onclick="amountKey('4')" >4</button><button type="button" class="" onclick="amountKey('5')" >5</button><button type="button" class="" onclick="amountKey('6')" >6</button><button type="button" class="pad-op" onclick="amountKey('×')" aria-label="乘">×</button><button type="button" class="" onclick="amountKey('1')" >1</button><button type="button" class="" onclick="amountKey('2')" >2</button><button type="button" class="" onclick="amountKey('3')" >3</button><button type="button" class="pad-op" onclick="amountKey('−')" aria-label="減">−</button><button type="button" class="" onclick="amountKey('.')" aria-label="小數點">.</button><button type="button" class="" onclick="amountKey('0')" >0</button><button type="button" class="pad-op" onclick="amountKey('back')" aria-label="刪除最後一位">⌫</button><button type="button" class="pad-op" onclick="amountKey('+')" aria-label="加">+</button></div><div class="pad-footer"><button type="button" class="pad-action" onclick="amountKey('clear')">清除</button><button type="button" class="pad-op" onclick="amountKey('=')">＝</button><button type="button" class="pad-action pad-done" onclick="amountKey('done')">完成</button></div></div></div>
         <div id="edit-note" class="hidden text-xs bg-amber-50 text-amber-800 rounded-xl p-2 flex justify-between"><span>✏️ 編輯中</span><button type="button" onclick="cancelEdit()" class="font-bold underline">取消</button></div>
         <div><label class="text-xs font-semibold text-slate-500">帳目歸屬</label><div id="group-seg" class="grid grid-cols-3 gap-2 mt-1"></div></div>
-        <div id="payer-box" class="hidden"><label class="text-xs font-semibold text-slate-500">💳 邊個俾錢（用嚟結算）</label><div id="payer-seg" class="grid grid-cols-2 gap-2 mt-1"></div></div>
-        <div><label for="tx-amount" class="text-xs font-semibold text-slate-500">金額 ($)</label><input type="number" inputmode="decimal" min="0.01" step="0.1" id="tx-amount" placeholder="0.00" class="w-full bg-white border border-slate-200 rounded-2xl py-3 px-4 text-2xl font-bold focus:outline-none focus:border-brand-600"></div>
+        <div id="payer-box" class="hidden"><label class="text-xs font-semibold text-slate-500">💳 實際付款人（用嚟結算）</label><div id="payer-seg" class="grid grid-cols-2 gap-2 mt-1"></div></div>
+        <div id="split-box" class="hidden rounded-2xl bg-amber-50/60 border border-amber-100 p-3 space-y-2">
+          <div class="text-xs font-bold text-amber-900">⚖️ 共同開支分攤</div>
+          <div id="split-seg" class="grid grid-cols-2 gap-2"></div>
+          <div id="custom-split" class="hidden grid grid-cols-2 gap-2">
+            <label class="text-[11px] text-slate-600">Mrs Meow 負擔 ($)<input id="share-mrs" type="number" min="0" step="0.01" inputmode="decimal" class="mt-1 w-full bg-white border border-slate-200 rounded-xl px-2 py-2 text-sm" oninput="U.shareMrs=this.value;renderPaymentPicker(false)"></label>
+            <label class="text-[11px] text-slate-600">Mr Meow 負擔 ($)<input id="share-mr" type="number" min="0" step="0.01" inputmode="decimal" class="mt-1 w-full bg-white border border-slate-200 rounded-xl px-2 py-2 text-sm" oninput="U.shareMr=this.value;renderPaymentPicker(false)"></label>
+          </div>
+          <div id="split-hint" class="text-[11px] text-slate-500">共同開支預設由雙方平均分攤。</div>
+        </div>
         <div><label class="text-xs font-semibold text-slate-500">主分類</label><div id="cat-chips" class="grid grid-cols-3 gap-2 mt-1 max-h-48 overflow-y-auto hs p-1"></div></div>
         <div id="sub-box" class="hidden bg-brand-50/40 p-3 rounded-2xl border border-brand-100 space-y-2"><div class="text-xs font-bold text-brand-800">🔀 想再細分嗎？</div><div id="sub-chips" class="flex flex-wrap gap-2"></div></div>
+        <div id="payment-box" class="rounded-2xl border border-brand-100 bg-white p-3 space-y-1"><label for="tx-pot" class="text-xs font-semibold text-slate-600">🐷 付款來源（我的存錢筒）</label><select id="tx-pot" class="w-full border border-slate-200 rounded-xl p-2.5 text-sm" onchange="U.potChoice=this.value;renderPaymentPicker()"></select><p id="tx-pot-hint" class="text-xs font-semibold text-brand-700" role="status"></p><p id="last-payment-receipt" class="hidden text-xs text-emerald-800 border-t border-emerald-100 pt-2" role="status"></p></div>
         <div><label for="tx-date" class="text-xs font-semibold text-slate-500">日期</label><input type="date" id="tx-date" onchange="renderAlerts()" class="w-full bg-white border border-slate-200 rounded-xl px-3 py-2.5 text-sm"></div>
         <div><label for="tx-note" class="text-xs font-semibold text-slate-500">備註/商戶</label><input type="text" id="tx-note" maxlength="200" placeholder="例如: 日式拉麵" class="w-full bg-white border border-slate-200 rounded-xl px-3 py-2.5 text-sm"></div>
-        <button type="button" id="submit-btn" onclick="submitTx()" class="w-full bg-brand-600 hover:bg-brand-700 text-white font-bold py-3.5 rounded-2xl shadow-lg active:scale-[.99]">✓ 確定記帳</button>
+        <div id="inline-recurring" class="rounded-2xl border border-brand-100 bg-brand-50/40 p-3 space-y-2">
+          <label class="flex items-center gap-2 text-sm font-semibold"><input id="tx-repeat" type="checkbox" onchange="toggleInlineRecurring()" class="w-4 h-4 accent-green-700"> 🔁 設定為週期性交易</label>
+          <div id="tx-repeat-options" class="hidden space-y-2">
+            <label class="block text-xs font-semibold text-slate-600" for="tx-repeat-frequency">重複頻率</label>
+            <select id="tx-repeat-frequency" class="w-full bg-white border border-slate-200 rounded-xl p-2 text-sm"><option value="monthly">每個月</option><option value="weekly">每星期</option><option value="yearly">每年</option></select>
+            <label class="block text-xs font-semibold text-slate-600" for="tx-repeat-end">結束日期（可留空）</label>
+            <input type="date" id="tx-repeat-end" class="w-full bg-white border border-slate-200 rounded-xl p-2 text-sm">
+            <p class="text-[11px] text-slate-500">本次帳目即時入帳；下次起到期會列為「待確認交易」，確認後才入帳。</p>
+          </div>
+        </div>
+        
       </div>
     </section>
 
@@ -93,18 +150,27 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
         <select id="f-group" onchange="U.limit=50;renderRecords()" aria-label="篩選組別" class="bg-slate-100 rounded-xl px-2 py-2 font-medium"><option value="ALL">全部組別</option><option>共同</option><option>Mrs Meow</option><option>Mr Meow</option></select>
         <select id="f-type" onchange="U.limit=50;renderRecords()" aria-label="篩選類型" class="bg-slate-100 rounded-xl px-2 py-2 font-medium"><option value="ALL">全部類型</option><option value="expense">支出</option><option value="income">收入</option></select>
       </div>
+      <div class="grid grid-cols-2 gap-2">
+        <select id="f-category" onchange="U.limit=50;renderRecords()" aria-label="篩選分類" class="w-full min-w-0 bg-slate-100 rounded-xl px-3 py-2 text-xs font-medium"><option value="ALL">全部分類</option></select>
+        <select id="f-subcategory" onchange="U.limit=50;renderRecords()" aria-label="篩選子分類" class="hidden w-full min-w-0 bg-slate-100 rounded-xl px-3 py-2 text-xs font-medium"><option value="ALL">全部子分類</option></select>
+      </div>
       <input id="f-q" oninput="U.limit=50;renderRecords()" aria-label="搜尋紀錄" placeholder="🔍 搜尋備註／分類" class="w-full bg-slate-100 rounded-xl px-3 py-2 text-xs">
       <div id="rec-list" class="space-y-2"></div>
     </section>
 
-    <section id="view-reports" class="hidden p-4 space-y-3">
+    <section id="view-reports" class="hidden p-4 space-y-3"><h2 class="font-bold text-brand-800">📊 財務分析與共同結算</h2>
       <div id="rp-seg" class="flex gap-1 bg-slate-200/70 p-1 rounded-2xl"></div>
       <div class="grid grid-cols-3 gap-2 text-center" id="rp-sum"></div>
       <div class="bg-white p-4 rounded-3xl border border-slate-100 shadow-sm space-y-2"><div class="font-bold text-sm border-b pb-2">📊 支出分類彙總</div><div id="rp-break" class="space-y-2"></div></div>
-      <div class="bg-slate-900 text-white p-4 rounded-3xl space-y-2"><div class="text-sm font-bold text-amber-400">⚖️ 「共同」拆帳結算（50/50）</div><div id="settle" class="text-xs space-y-1.5 bg-slate-800 p-3 rounded-2xl"></div></div>
+      <div id="settlement-panel" class="bg-slate-900 text-white p-4 rounded-3xl space-y-3"><div class="text-sm font-bold text-amber-400">⚖️ 共同／個人代付結算</div><div id="settle" class="text-xs space-y-1.5 bg-slate-800 p-3 rounded-2xl"></div><div class="border-t border-slate-700 pt-3 space-y-2"><div class="text-xs font-bold">記錄還款（唔會當成新開支）</div><div class="grid grid-cols-2 gap-2"><label class="text-[11px] text-slate-300">還款人<select id="repay-from" class="mt-1 w-full text-slate-800 bg-white rounded-xl px-2 py-2"><option>Mrs Meow</option><option>Mr Meow</option></select></label><label class="text-[11px] text-slate-300">收款人<select id="repay-to" class="mt-1 w-full text-slate-800 bg-white rounded-xl px-2 py-2"><option>Mr Meow</option><option>Mrs Meow</option></select></label></div><div class="grid grid-cols-2 gap-2"><label class="text-[11px] text-slate-300">還款金額 ($)<input id="repay-amount" type="number" min="0.01" step="0.01" inputmode="decimal" class="mt-1 w-full text-slate-800 bg-white rounded-xl px-2 py-2" placeholder="0.00"></label><label class="text-[11px] text-slate-300">還款日期<input id="repay-date" type="date" class="mt-1 w-full text-slate-800 bg-white rounded-xl px-2 py-2"></label></div><input id="repay-note" maxlength="200" class="w-full text-slate-800 bg-white rounded-xl px-3 py-2 text-xs" placeholder="備註（可選）"><button type="button" onclick="submitRepayment()" class="w-full bg-amber-400 text-slate-900 font-bold rounded-xl py-2.5 text-sm">＋ 記錄部分還款</button><button id="repay-full" type="button" onclick="submitRepayment(true)" class="w-full bg-emerald-400 text-slate-900 font-bold rounded-xl py-2.5 text-sm disabled:opacity-50">✓ 已轉帳・全數結算</button></div><div><div class="text-xs font-bold mb-2">還款紀錄</div><div id="repay-list" class="space-y-1.5 text-xs"></div></div></div>
+    </section>
+
+    <section id="view-pots" class="hidden p-4 space-y-3" aria-label="虛擬存錢筒">
+      <div id="pot-panel" class="bg-white border border-slate-200 rounded-2xl p-4 space-y-3"></div>
     </section>
 
     <section id="view-settings" class="hidden p-4 space-y-3">
+      <div class="bg-white p-4 rounded-3xl border border-slate-100 shadow-sm space-y-3"><div class="font-bold text-sm">🐱 我的身份</div><p class="text-[11px] text-slate-500">只影響你登入帳戶喺呢部裝置嘅記帳預設值；唔會更改共同帳本或舊紀錄。</p><div id="identity-seg" class="grid grid-cols-2 gap-2"></div></div>
       <div class="bg-white p-4 rounded-3xl border border-slate-100 shadow-sm space-y-2">
         <div class="font-bold text-sm">📁 新增分類 / 子分類</div>
         <select id="nc-type" onchange="renderSettings()" class="w-full bg-slate-50 border border-slate-200 rounded-xl p-2.5 text-xs"><option value="expense">支出</option><option value="income">收入</option></select>
@@ -113,21 +179,25 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
         <button type="button" onclick="addCat()" class="w-full bg-brand-600 text-white font-bold py-2.5 rounded-xl text-xs">＋ 新增</button>
       </div>
       <div class="bg-white p-4 rounded-3xl border border-slate-100 shadow-sm space-y-2"><div class="font-bold text-sm">現有分類架構</div><p class="text-[11px] text-slate-400">有交易嘅分類唔會刪除，會「封存」（唔再顯示喺記帳選項，舊紀錄保留）。</p><div id="cat-tree" class="space-y-2"></div></div>
+      <div class="bg-white p-4 rounded-3xl border border-slate-100 shadow-sm space-y-3"><div class="font-bold text-sm">🔁 週期性交易</div><p class="text-[11px] text-slate-500">建立每週、每月或每年重複嘅預設交易。到期只會建立「待確認」項目，撳入帳後先計入實際支出／收入；同一系列同一日期不會重複建立。</p><button type="button" onclick="addRecurring()" class="w-full bg-brand-600 text-white font-bold py-2.5 rounded-xl text-xs">＋ 新增週期交易</button><div id="recurring-list" class="space-y-2"></div><div class="font-bold text-xs pt-2 border-t">待確認交易</div><div id="planned-list" class="space-y-2"></div></div>
       <div class="bg-white p-4 rounded-3xl border border-slate-100 shadow-sm space-y-2"><div class="font-bold text-sm">💾 備份 / 匯入 / 匯出</div>
-        <p class="text-[11px] text-slate-500">資料暫存喺呢部裝置嘅瀏覽器；清除網站資料或換裝置前，請先備份。</p>
+        <p class="text-[11px] text-slate-500">只匯出共用帳本。存錢筒資料請在 🐷 分頁另行備份；清除網站資料前請先備份。</p>
         <textarea id="bk" rows="5" class="w-full bg-slate-50 border border-slate-200 rounded-xl p-2 text-[11px] font-mono" placeholder="備份內容會顯示喺度，複製後自行保存；要匯入就貼上 JSON 再撳匯入"></textarea>
-        <div class="grid grid-cols-3 gap-2 text-xs font-bold"><button type="button" onclick="showBackup()" class="py-2 rounded-xl bg-brand-50 text-brand-700 border border-brand-200">備份 JSON</button><button type="button" onclick="showCSV()" class="py-2 rounded-xl bg-brand-50 text-brand-700 border border-brand-200">CSV</button><button type="button" onclick="importBackup()" class="py-2 rounded-xl bg-slate-800 text-white">匯入</button></div>
+        <div class="grid grid-cols-3 gap-2 text-xs font-bold"><button type="button" onclick="downloadBackup()" class="py-2 rounded-xl bg-brand-50 text-brand-700 border border-brand-200">下載 JSON</button><button type="button" onclick="showCSV()" class="py-2 rounded-xl bg-brand-50 text-brand-700 border border-brand-200">CSV</button><button type="button" onclick="importBackup()" class="py-2 rounded-xl bg-slate-800 text-white">匯入</button></div>
       </div>
-      <button type="button" onclick="resetAll()" class="w-full py-2.5 bg-red-50 text-red-600 font-bold text-xs rounded-xl border border-red-200">↺ 重置範例數據</button>
+      <button type="button" onclick="reloadReleaseBuild()" class="w-full py-2.5 bg-white text-brand-700 font-bold text-xs rounded-xl border border-brand-200">重新載入最新版</button>
+      <p class="text-center text-[11px] text-slate-400">喵喵記帳 V1.0</p>
+      <button type="button" onclick="resetAll()" class="w-full py-2.5 bg-red-50 text-red-600 font-bold text-xs rounded-xl border border-red-200">↺ 重置共用帳本</button>
     </section>
   </main>
-  <nav id="nav" aria-label="主選單" class="shrink-0 bg-white border-t border-slate-200 py-2 px-3 grid grid-cols-5 text-center" style="padding-bottom:calc(.5rem + env(safe-area-inset-bottom,0px))"></nav>
+  <div id="add-submit-bar" class="shrink-0 bg-white border-t border-slate-200 px-4 py-2"><button type="button" id="submit-btn" onclick="submitTx()" class="w-full bg-brand-600 hover:bg-brand-700 text-white font-bold py-3 rounded-2xl shadow-lg active:scale-[.99]">✓ 確定記帳</button></div>
+  <nav id="nav" aria-label="主選單" class="shrink-0 bg-white border-t border-slate-200 py-2 px-3 grid grid-cols-6 text-center" style="padding-bottom:calc(.5rem + env(safe-area-inset-bottom,0px))"></nav>
 </div>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script>
 'use strict';
-const K='meow_v3';
+const K='meow_cloud_prod_release_1';
 const $=id=>document.getElementById(id);
 const G=['共同','Mrs Meow','Mr Meow'],P=['Mrs Meow','Mr Meow'];
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -135,7 +205,7 @@ const pad=n=>String(n).padStart(2,'0');
 const ld=(d=new Date())=>`${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
 const money=n=>'$'+(Number(n)||0).toLocaleString('en-US',{minimumFractionDigits:0,maximumFractionDigits:2});
-const TABS=[['add','✏️','記帳'],['budget','👛','預算'],['records','📋','記錄'],['reports','📊','報告'],['settings','⚙️','設定']];
+const TABS=[['budget','👛','預算'],['records','📋','記錄'],['add','✏️','記帳'],['reports','📊','分析'],['pots','🐷','存錢筒'],['settings','⚙️','設定']];
 
 function defaults(){
  const m=ld().slice(0,7),c=(id,name,type,icon,parentId=null)=>({id,name,type,icon,parentId});
@@ -145,33 +215,51 @@ function defaults(){
  c('c3','購物','expense','🛍️'),c('c3_1','服飾鞋履','expense','👕','c3'),c('c3_2','日用品','expense','📦','c3'),
  c('c4','居住租金','expense','🏠'),c('c5','娛樂休閒','expense','🎮'),c('c6','醫療健康','expense','🩺'),
  c('inc1','薪金','income','💵'),c('inc2','租金收入','income','🏢'),c('inc3','銀行利息','income','🏦'),c('inc4','股票分紅','income','📈'),c('inc5','兼職副業','income','💼')],
- budgets:{'共同':{c1:3500,c2:1200,c3:2000,c4:10000,c5:1500,c6:1000},'Mrs Meow':{c1:2000,c2:800,c3:3000,c5:1000},'Mr Meow':{c1:2500,c2:1000,c3:1500,c5:1200}},
- tx:[
- {id:'t1',type:'expense',group:'共同',payer:'Mrs Meow',amount:150,categoryId:'c1',subCategoryId:'c1_1',date:m+'-02',note:'日式拉麵'},
- {id:'t2',type:'expense',group:'共同',payer:'Mr Meow',amount:246,categoryId:'c1',subCategoryId:null,date:m+'-03',note:'超市買肉食'},
- {id:'t3',type:'expense',group:'共同',payer:'Mrs Meow',amount:2800,categoryId:'c1',subCategoryId:'c1_1',date:m+'-05',note:'週年紀念西餐'},
- {id:'t4',type:'expense',group:'Mrs Meow',payer:null,amount:450,categoryId:'c3',subCategoryId:'c3_1',date:m+'-06',note:'秋季外套'},
- {id:'t5',type:'expense',group:'Mr Meow',payer:null,amount:950,categoryId:'c2',subCategoryId:'c2_2',date:m+'-07',note:'長途的士'},
- {id:'t6',type:'income',group:'Mrs Meow',payer:null,amount:32000,categoryId:'inc1',subCategoryId:null,date:m+'-01',note:'薪金'},
- {id:'t7',type:'income',group:'Mr Meow',payer:null,amount:35000,categoryId:'inc1',subCategoryId:null,date:m+'-01',note:'薪金'}]};
+ budgets:{'共同':{},'Mrs Meow':{},'Mr Meow':{}},
+ repayments:[],recurring:[],planned:[],tx:[]};
+}
+// Legacy empty defaults can be separated safely; never discard nonempty private data.
+function hasLegacyPrivateData(s){
+ if(!s||typeof s!=='object')return false;
+ if(Array.isArray(s.tx)&&s.tx.some(t=>t&&t.potPayment!==undefined&&t.potPayment!==null))return true;
+ if(s.pots===undefined)return false;
+ const p=s.pots,names=['Spending Pool','HSBC Insurance Saving','Student Loan'];
+ return !p||p.bank!==null||!Array.isArray(p.items)||p.items.length!==3||p.items.some((x,i)=>!x||x.name!==names[i]||x.balance!==0||x.monthly!==0||x.debt!==0)||!p.months||Object.keys(p.months).length!==0||(p.advances!==undefined&&(!Array.isArray(p.advances)||p.advances.length!==0))||(p.reversedPayments!==undefined&&(!Array.isArray(p.reversedPayments)||p.reversedPayments.length!==0));
 }
 function normalizeState(s){
+ if(hasLegacyPrivateData(s))throw Error('舊版帳本含個人存錢筒資料，已停止共用匯入／同步，請先保留原備份並確認歸屬。');
+ if(s&&s.pots!==undefined)delete s.pots;
+ if(Array.isArray(s?.tx))s.tx.forEach(t=>{if(t&&t.potPayment===null)delete t.potPayment});
+ const validDate=v=>{if(typeof v!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(v))return false;const d=new Date(v+'T00:00:00Z');return Number.isFinite(d.getTime())&&d.toISOString().slice(0,10)===v};
  if(!s||!Array.isArray(s.cats)||!Array.isArray(s.tx)||!s.budgets||typeof s.budgets!=='object')throw new Error('備份資料結構不正確');
  const catIds=new Set();
  s.cats.forEach(c=>{if(!c||typeof c.id!=='string'||typeof c.name!=='string'||!['expense','income'].includes(c.type))throw new Error('分類資料不完整');if(catIds.has(c.id))throw new Error('分類 ID 重複');catIds.add(c.id)});
  const txIds=new Set();
- s.tx.forEach(t=>{if(!t||typeof t.id!=='string'||txIds.has(t.id)||!['expense','income'].includes(t.type)||!G.includes(t.group)||!Number.isFinite(Number(t.amount))||Number(t.amount)<=0||typeof t.date!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(t.date)||!catIds.has(t.categoryId))throw new Error('交易資料不完整');txIds.add(t.id);if(t.subCategoryId&&!catIds.has(t.subCategoryId))t.subCategoryId=null;if(t.type!=='expense'||t.group!=='共同')t.payer=null;else if(!P.includes(t.payer))t.payer=null;t.amount=Number(t.amount);t.note=String(t.note||'')});
+ s.tx.forEach(t=>{if(!t||typeof t.id!=='string'||txIds.has(t.id)||!['expense','income'].includes(t.type)||!G.includes(t.group)||!Number.isFinite(Number(t.amount))||Number(t.amount)<=0||typeof t.date!=='string'||!validDate(t.date)||!catIds.has(t.categoryId))throw new Error('交易資料不完整');txIds.add(t.id);if(t.autoSharePot!==undefined&&t.autoSharePot!==true)throw Error('共同分攤連動標記無效');if(t.autoSharePot===true&&t.type==='expense'&&(!t.shares||!P.includes(t.payer)))throw Error('自動分攤支出須設定實際付款人及分攤');if(t.subCategoryId&&!catIds.has(t.subCategoryId))t.subCategoryId=null;if(t.type!=='expense')t.payer=null;else if(!P.includes(t.payer))t.payer=null;if(t.recurringId!==undefined&&(!/^[a-z0-9]+$/i.test(String(t.recurringId))||!validDate(t.recurringDueDate)))throw new Error('週期交易關聯資料不正確');if(t.shares!==undefined&&t.shares!==null){if(!t.shares||typeof t.shares!=='object')throw new Error('分攤資料不完整');const a=Number(t.shares['Mrs Meow']),b=Number(t.shares['Mr Meow']);if(!Number.isFinite(a)||!Number.isFinite(b)||a<0||b<0||Math.round(a*100)+Math.round(b*100)!==Math.round(Number(t.amount)*100))throw new Error('分攤金額必須等於交易總額');if(t.group==='Mrs Meow'&&(Math.round(a*100)!==Math.round(Number(t.amount)*100)||Math.round(b*100)!==0))throw new Error('Mrs Meow 個人開支必須全數歸入 Mrs Meow');if(t.group==='Mr Meow'&&(Math.round(b*100)!==Math.round(Number(t.amount)*100)||Math.round(a*100)!==0))throw new Error('Mr Meow 個人開支必須全數歸入 Mr Meow');t.shares={'Mrs Meow':Math.round(a*100)/100,'Mr Meow':Math.round(b*100)/100}}t.amount=Number(t.amount);t.note=String(t.note||'')});
  s.cats.forEach(c=>{if(c.parentId&&!catIds.has(c.parentId))c.parentId=null});
  G.forEach(g=>{if(!s.budgets[g]||typeof s.budgets[g]!=='object')s.budgets[g]={}});
+ // Additive migration: keep existing transactions and household data intact.
+ if(!Array.isArray(s.repayments))s.repayments=[];
+ if(!Array.isArray(s.recurring))s.recurring=[];
+ if(!Array.isArray(s.planned))s.planned=[];
+ const recurringIds=new Set();s.recurring.forEach(r=>{if(!r||typeof r.id!=='string'||recurringIds.has(r.id)||!['weekly','monthly','yearly'].includes(r.frequency)||!validDate(r.startDate)||!validDate(r.nextDue)||!(r.endDate===null||r.endDate===undefined||r.endDate===''||validDate(r.endDate))||!catIds.has(r.categoryId)||!G.includes(r.group)||!Number.isFinite(Number(r.amount))||Number(r.amount)<=0)throw new Error('週期交易資料不完整');recurringIds.add(r.id);r.amount=Number(r.amount);if(r.endDate==='')r.endDate=null;if(r.shares!=null){const a=Number(r.shares['Mrs Meow']),b=Number(r.shares['Mr Meow']);if(!Number.isFinite(a)||!Number.isFinite(b)||a<0||b<0||Math.round(a*100)+Math.round(b*100)!==Math.round(r.amount*100))throw new Error('週期分攤資料不正確');r.shares={'Mrs Meow':Math.round(a*100)/100,'Mr Meow':Math.round(b*100)/100}}if(!r.note)r.note='';if(!r.type)r.type='expense';if(r.type!=='expense'&&r.type!=='income')throw new Error('週期交易類型不正確');if(r.type==='expense'&&!P.includes(r.payer))r.payer='Mrs Meow';if(r.type==='income')r.payer=null;});
+ const plannedIds=new Set();s.planned.forEach(p=>{if(!p||typeof p.id!=='string'||plannedIds.has(p.id)||typeof p.recurringId!=='string'||!/^[a-z0-9]+$/i.test(p.recurringId)||!validDate(p.dueDate)||!Number.isFinite(Number(p.amount))||Number(p.amount)<=0||!['planned','posted'].includes(p.status))throw new Error('預設交易資料不完整');plannedIds.add(p.id);p.amount=Number(p.amount);if(p.shares!=null){const a=Number(p.shares['Mrs Meow']),b=Number(p.shares['Mr Meow']);if(!Number.isFinite(a)||!Number.isFinite(b)||a<0||b<0||Math.round(a*100)+Math.round(b*100)!==Math.round(p.amount*100))throw new Error('待確認分攤資料不正確');p.shares={'Mrs Meow':Math.round(a*100)/100,'Mr Meow':Math.round(b*100)/100}}});
+ const repaymentIds=new Set();
+ s.repayments.forEach(r=>{
+  if(!r||typeof r.id!=='string'||repaymentIds.has(r.id)||!P.includes(r.from)||!P.includes(r.to)||r.from===r.to||!Number.isFinite(Number(r.amount))||Number(r.amount)<=0||typeof r.date!=='string'||!validDate(r.date))throw new Error('還款資料不完整');
+  repaymentIds.add(r.id);r.amount=Number(r.amount);r.note=String(r.note||'');
+ });
  return s;
 }
-function load(){try{const raw=localStorage.getItem(K);if(raw)return normalizeState(JSON.parse(raw))}catch(e){console.warn('讀取本機資料失敗：',e)}return defaults()}
+let legacyPrivateHold=false;
+function load(){try{const raw=localStorage.getItem(K);if(raw){const parsed=JSON.parse(raw);if(hasLegacyPrivateData(parsed)){legacyPrivateHold=true;return defaults()}return normalizeState(parsed)}}catch(e){console.warn('讀取本機資料失敗：',e)}return defaults()}
 let S=load();
 
 /* 雲端設定：請在此填入 Supabase Project URL 及 anon/publishable key。
    只可使用 anon/publishable key；絕不可放 service_role key。 */
 const CLOUD_CONFIG={url:'https://hennrsqbxvrwmdizdnzg.supabase.co',anonKey:'sb_publishable_fJoM2Fcb-fmYnP6XU0KObA_n2Nj-ven'};
-let cloudClient=null,cloudUser=null,householdId=null,cloudTimer=null,cloudBusy=false,cloudChannel=null;
+let cloudClient=null,cloudUser=null,householdId=null,cloudTimer=null,cloudBusy=false,cloudChannel=null,cloudLocalDirty=false,cloudConflict=false,cloudSaveQueued=false,cloudRevision=null;
+let privateState=null,privateOwner=null,privateRevision=0,privateBusy=false,privateEpoch=0,privateError='',privateIssues=[],privateAutoPending=[],paymentBusy=false,paymentNotice='',lastPaymentReceipt='';
 
 
 const cloudReady = () => !!(
@@ -182,17 +270,120 @@ const cloudReady = () => !!(
 );
 
 
+// Reload the production document without erasing offline or authenticated state.
+function reloadReleaseBuild(){
+ if(recoveryMode||paymentBusy||U.saving||cloudBusy||cloudLocalDirty)return toast('請先完成同步，再重新載入最新版。',true);
+ if(!navigator.onLine)return toast('請先恢復網絡連線。',true);
+ const url=new URL(location.href);url.searchParams.set('v','v1-'+Date.now());location.replace(url.href);
+}
 function setCloudStatus(msg,ok=true){$('cloud-status').classList.remove('hidden');$('cloud-status-text').textContent=(ok?'☁️ ':'⚠️ ')+msg}
 function authMessage(msg,ok=false){const el=$('auth-message');el.textContent=msg;el.className='text-xs rounded-xl p-3 '+(ok?'bg-emerald-50 text-emerald-800':'bg-red-50 text-red-700')}
 function showAuth(){ $('auth-gate').classList.remove('hidden');$('cloud-status').classList.add('hidden');if(!cloudReady())$('auth-config-warning').classList.remove('hidden')}
-function hideAuth(){ $('auth-gate').classList.add('hidden');$('cloud-status').classList.remove('hidden')}
+function hideAuth(){ if(recoveryMode)return;$('auth-gate').classList.add('hidden');$('cloud-status').classList.remove('hidden')}
+const RECOVERY_REDIRECT='https://ethelcym.github.io/meow-budget/?recovery=1';
+const RECOVERY_LOGIN='https://ethelcym.github.io/meow-budget/';
+let recoveryMode=false,recoveryOwner=null,recoveryBusy=false,recoveryComplete=false,resetRequestBusy=false,recoveryCheckTimer=null;
+function isRecoveryLocation(location){
+ const q=new URLSearchParams(location.search),h=new URLSearchParams(location.hash.slice(1));
+ return q.get('recovery')==='1'||h.get('type')==='recovery'||q.get('type')==='recovery';
+}
+function recoveryMessage(msg,ok=false){
+ const el=$('recovery-message');el.textContent=msg;el.className='text-xs rounded-xl p-3 '+(ok?'bg-emerald-50 text-emerald-800':'bg-slate-50 text-slate-700');
+}
+function showRecovery(){
+ $('auth-gate').classList.add('hidden');$('cloud-status').classList.add('hidden');$('recovery-gate').classList.remove('hidden');
+ $('app-shell').inert=true;
+}
+function clearRecoveryFields(){
+ $('recovery-password').value='';$('recovery-confirm').value='';
+}
+function invalidateRecovery(){
+ recoveryOwner=null;clearRecoveryFields();$('recovery-account').textContent='';$('recovery-form').classList.add('hidden');
+ if(!recoveryComplete)recoveryMessage('重設連結無效、已使用或已過期。請返回登入，重新要求電郵連結。');
+}
+function enterRecovery(session){
+ recoveryMode=true;showRecovery();
+ if(recoveryCheckTimer){clearTimeout(recoveryCheckTimer);recoveryCheckTimer=null}
+ if(!session?.user?.id){invalidateRecovery();return}
+ if(recoveryComplete||recoveryBusy)return;
+ clearPrivateContext();cloudUser=null;householdId=null;
+ if(cloudPollTimer){clearInterval(cloudPollTimer);cloudPollTimer=null}
+ if(cloudTimer){clearTimeout(cloudTimer);cloudTimer=null}
+ if(cloudChannel){const channel=cloudChannel;cloudChannel=null;setTimeout(()=>cloudClient.removeChannel(channel),0)}
+ recoveryOwner=session.user.id;clearRecoveryFields();
+ $('recovery-account').textContent='重設帳戶：'+(session.user.email||'已驗證的電郵帳戶');
+ $('recovery-form').classList.remove('hidden');recoveryMessage('電郵連結已驗證，請設定新密碼。',true);
+}
+async function requestPasswordReset(){
+ if(recoveryMode||resetRequestBusy||cloudUser)return;
+ if(!cloudReady()||!cloudClient)return authMessage('尚未連接雲端，請稍後重試。');
+ const input=$('auth-email'),email=input.value.trim();
+ if(!email||!input.checkValidity())return authMessage('請先輸入原有帳戶的有效電郵地址，再按「忘記密碼」。');
+ resetRequestBusy=true;$('auth-forgot').disabled=true;
+ try{
+  const {error}=await cloudClient.auth.resetPasswordForEmail(email,{redirectTo:RECOVERY_REDIRECT});
+  if(error)throw error;
+  authMessage('如果此電郵已登記並可接收重設郵件，請查看收件箱及垃圾郵件，再按電郵連結。請勿重複提交。',true);
+ }catch(e){authMessage('暫時未能寄出重設郵件。請稍後再試，或聯絡管理員檢查電郵設定。')}
+ finally{resetRequestBusy=false;$('auth-forgot').disabled=false}
+}
+async function submitRecoveryPassword(){
+ if(!recoveryMode||!recoveryOwner||recoveryBusy||recoveryComplete)return;
+ const password=$('recovery-password').value,confirmPassword=$('recovery-confirm').value;
+ if(password.length<8)return recoveryMessage('新密碼至少需要 8 位。');
+ if(password!==confirmPassword)return recoveryMessage('兩次輸入的密碼不一致。');
+ const owner=recoveryOwner;
+ recoveryBusy=true;$('recovery-submit').disabled=true;$('recovery-back').disabled=true;
+ try{
+  const {data,error}=await cloudClient.auth.getSession();
+  if(error||!data?.session||data.session.user.id!==owner||recoveryOwner!==owner){invalidateRecovery();return}
+  const {data:updated,error:updateError}=await cloudClient.auth.updateUser({password});
+  if(updateError)throw updateError;
+  if(updated?.user?.id!==owner){invalidateRecovery();return}
+  recoveryComplete=true;recoveryOwner=null;clearRecoveryFields();$('recovery-form').classList.add('hidden');
+  recoveryMessage('新密碼已儲存！請按下方返回登入，使用原有電郵及新密碼。',true);
+  $('recovery-back').textContent='使用新密碼登入';
+ }catch(e){recoveryMessage('未能儲存新密碼。請確認密碼符合要求、連結仍有效，然後重試。')}
+ finally{recoveryBusy=false;$('recovery-submit').disabled=false;$('recovery-back').disabled=false}
+}
+async function exitRecovery(){
+ if(!recoveryMode||recoveryBusy)return;
+ recoveryBusy=true;$('recovery-back').disabled=true;
+ try{
+  if(cloudClient){const {error}=await cloudClient.auth.signOut({scope:'local'});if(error)throw error}
+  clearPrivateContext();clearRecoveryFields();recoveryOwner=null;cloudUser=null;householdId=null;
+  window.location.replace(RECOVERY_LOGIN);
+ }catch(e){recoveryMessage('未能安全登出此瀏覽器。請檢查網絡後再按返回登入。')}
+ finally{recoveryBusy=false;$('recovery-back').disabled=false}
+}
 function initCloud(){
- if(!cloudReady()){showAuth();return}
+ recoveryMode=isRecoveryLocation(window.location);
+ if(recoveryMode)showRecovery();
+ if(!cloudReady()){if(recoveryMode)invalidateRecovery();else showAuth();return}
  cloudClient=window.supabase.createClient(CLOUD_CONFIG.url,CLOUD_CONFIG.anonKey);
- cloudClient.auth.getSession().then(({data,error})=>{if(error)throw error;if(data.session)onSignedIn(data.session.user);else showAuth()}).catch(e=>{showAuth();authMessage('連接失敗：'+e.message)});
- cloudClient.auth.onAuthStateChange((event,session)=>{if(session&&(!cloudUser||cloudUser.id!==session.user.id))setTimeout(()=>onSignedIn(session.user),0);else if(!session){cloudUser=null;householdId=null;showAuth()}});
+ cloudClient.auth.onAuthStateChange((event,session)=>{
+  if(event==='PASSWORD_RECOVERY'){enterRecovery(session);return}
+  if(recoveryMode){
+   if((event==='SIGNED_OUT'||(recoveryOwner&&session&&session.user.id!==recoveryOwner))&&!recoveryComplete)invalidateRecovery();
+   return;
+  }
+  if(session&&(!cloudUser||cloudUser.id!==session.user.id))setTimeout(()=>onSignedIn(session.user),0);
+  else if(!session){clearPrivateContext();cloudUser=null;householdId=null;showAuth()}
+ });
+ cloudClient.auth.getSession().then(({data,error})=>{
+  if(recoveryMode){
+   if(!recoveryOwner&&!recoveryComplete){
+    if(error)invalidateRecovery();
+    else recoveryCheckTimer=setTimeout(()=>{if(!recoveryOwner&&!recoveryComplete)invalidateRecovery()},1500);
+   }
+   return;
+  }
+  if(error)throw error;
+  if(data.session)onSignedIn(data.session.user);else showAuth();
+ }).catch(e=>{if(recoveryMode)invalidateRecovery();else{showAuth();authMessage('連接失敗：'+e.message)}});
 }
 async function authAction(action){
+ if(recoveryMode)return;
  if(!cloudReady())return authMessage('請先在 HTML 設定 CLOUD_CONFIG，並按 README 完成 Supabase 資料庫設定。');
  const email=$('auth-email').value.trim(),password=$('auth-password').value;
  if(!email||!password)return authMessage('請輸入電郵地址及密碼。');
@@ -205,27 +396,49 @@ async function authAction(action){
  if(result.data.session)await onSignedIn(result.data.user);
 }
 async function onSignedIn(user){
- cloudUser=user;hideAuth();setCloudStatus('已登入 '+user.email+'，正在尋找共用帳本…');
+ if(recoveryMode)return;
+ clearPrivateContext();cloudUser=user;householdId=null;cloudRevision=0;cloudLocalDirty=false;cloudConflict=false;loadMyRole();showAuth();setCloudStatus('已登入 '+user.email+'，正在尋找共用帳本…');
+ if(legacyPrivateHold){showAuth();authMessage('本機仍有舊版私人資料；已保留原始資料並暫停同步。請先聯絡管理員確認遷移。');return}
  try{
   const {data:members,error}=await cloudClient.from('household_members').select('household_id').eq('user_id',user.id).limit(1);
   if(error)throw error;
+  if(recoveryMode||cloudUser?.id!==user.id)return;
   if(!members||!members.length){setCloudStatus('已登入；請建立帳本或輸入邀請碼加入',false);$('auth-gate').classList.remove('hidden');return}
   householdId=members[0].household_id;
   await pullCloudState();
+  if(recoveryMode||cloudUser?.id!==user.id)return;
+  if(!cloudLocalDirty&&!cloudConflict)cacheConfirmedSnapshot();
+  hideAuth();
   subscribeCloud();
-  setCloudStatus('雲端已同步 · '+user.email);
-  render();
- }catch(e){setCloudStatus('同步失敗：'+e.message,false);toast('雲端同步失敗，請檢查設定及網絡',true)}
+  setCloudStatus(cloudConflict?'本機未同步資料已保留；請先下載備份處理衝突':cloudLocalDirty?'本機修改等待同步':'雲端已同步 · '+user.email,!cloudConflict&&!cloudLocalDirty);
+  render();if(privateScope()&&navigator.onLine)refreshPrivatePots(false);
+ }catch(e){
+  if(cloudUser?.id!==user.id)return;
+  if(!navigator.onLine){
+   try{
+    const cached=readOfflineSnapshot(localStorage,K,user.id,householdId,normalizeState);
+    if(cached){
+     householdId=cached.book;S=cached.state;cloudRevision=cached.revision;cloudLocalDirty=cached.dirty;cloudConflict=false;
+     hideAuth();startCloudPolling();setCloudStatus('離線模式：已恢復本帳戶資料；重新連線後核對版本',false);render();return;
+    }
+   }catch(cacheError){console.warn('離線恢復失敗',cacheError)}
+  }
+  setCloudStatus('同步失敗：'+e.message,false);toast('雲端同步失敗，請檢查設定及網絡',true)
+ }
 }
 async function createHousehold(){
+ if(legacyPrivateHold)return authMessage('請先確認舊版私人資料遷移。');
  if(!cloudClient||!cloudUser)return authMessage('請先登入。');
  try{
   const {data,error}=await cloudClient.rpc('create_household');
   if(error)throw error;
   householdId=data;
-  const {error:stateError}=await cloudClient.from('app_state').upsert({household_id:householdId,state:S,updated_by:cloudUser.id});
+  const {error:stateError}=await cloudClient.from('app_state').insert({household_id:householdId,state:S,updated_by:cloudUser.id});
   if(stateError)throw stateError;
-  hideAuth();subscribeCloud();setCloudStatus('已建立共用帳本；請把邀請碼分享給另一位使用者');
+  const {data:createdState,error:revisionError}=await cloudClient.from('app_state').select('revision').eq('household_id',householdId).single();
+  if(revisionError)throw revisionError;
+  cloudRevision=Number(createdState.revision)||1;cloudLocalDirty=false;cloudConflict=false;
+  cacheConfirmedSnapshot();hideAuth();subscribeCloud();setCloudStatus('已建立共用帳本；請把邀請碼分享給另一位使用者');
   const {data:hh,error:hhErr}=await cloudClient.from('households').select('invite_code').eq('id',householdId).single();
   if(hhErr)throw hhErr;
   alert('共用帳本已建立！邀請碼：'+hh.invite_code+'\\n請把此碼安全地交給另一位使用者。');
@@ -233,128 +446,341 @@ async function createHousehold(){
  }catch(e){authMessage('建立帳本失敗：'+e.message)}
 }
 async function joinHousehold(){
+ if(legacyPrivateHold)return authMessage('請先確認舊版私人資料遷移。');
  if(!cloudClient||!cloudUser)return authMessage('請先登入。');
  const code=$('household-code').value.trim();if(!code)return authMessage('請輸入邀請碼。');
  try{
   const {data,error}=await cloudClient.rpc('join_household',{p_invite_code:code});
   if(error)throw error;householdId=data;
-  const {data:remote,error:readError}=await cloudClient.from('app_state').select('state').eq('household_id',householdId).maybeSingle();
+  const {data:remote,error:readError}=await cloudClient.from('app_state').select('state,revision').eq('household_id',householdId).maybeSingle();
   if(readError)throw readError;
-  if(remote&&remote.state){S=normalizeState(remote.state);localStorage.setItem(K,JSON.stringify(S))}
-  else {const {error:writeError}=await cloudClient.from('app_state').upsert({household_id:householdId,state:S,updated_by:cloudUser.id});if(writeError)throw writeError}
-  hideAuth();subscribeCloud();setCloudStatus('已加入共用帳本並同步');render();
+  if(remote&&remote.state){S=normalizeState(remote.state);cloudRevision=Number(remote.revision)||1;localStorage.setItem(K,JSON.stringify(S));cloudLocalDirty=false;cloudConflict=false}
+  else {const {error:writeError}=await cloudClient.from('app_state').insert({household_id:householdId,state:S,updated_by:cloudUser.id});if(writeError)throw writeError;const {data:created,error:createdError}=await cloudClient.from('app_state').select('revision').eq('household_id',householdId).single();if(createdError)throw createdError;cloudRevision=Number(created.revision)||1;cloudLocalDirty=false;cloudConflict=false}
+  cacheConfirmedSnapshot();hideAuth();subscribeCloud();setCloudStatus('已加入共用帳本並同步');render();
  }catch(e){authMessage('加入失敗：'+e.message)}
 }
+function readOfflineSnapshot(storage,prefix,user,book,normalize){
+ if(!user)return null;
+ const keys=[];
+ for(let i=0;i<storage.length;i++){
+  const key=storage.key(i),head=prefix+':snapshot:';
+  if(!key||!key.startsWith(head))continue;
+  let scope;try{scope=JSON.parse(key.slice(head.length))}catch(e){continue}
+  if(Array.isArray(scope)&&scope.length===2&&scope[0]===user&&typeof scope[1]==='string'&&scope[1]&&(!book||scope[1]===book))keys.push([key,scope[1]]);
+ }
+ if(keys.length!==1)return null;
+ const [key,selected]=keys[0],snap=JSON.parse(storage.getItem(key));
+ if(!snap||snap.user!==user||snap.book!==selected||!Number.isSafeInteger(snap.revision)||snap.revision<1)return null;
+ const raw=storage.getItem(prefix+':pending:'+user+':'+selected);
+ const pending=raw===null?null:JSON.parse(raw);
+ if(raw!==null&&(!pending||!Number.isSafeInteger(pending.revision)||pending.revision<1||pending.revision<snap.revision))throw Error('本機未同步版本無效');
+ return {book:selected,state:normalize(pending?pending.state:snap.state),revision:pending?pending.revision:snap.revision,dirty:!!pending};
+}
+function storeScopedSnapshot(storage, prefix, user, book, revision, state) {
+ if(!user||!book||!Number.isInteger(revision)||revision<1||!state||typeof state!=='object')return false;
+ storage.setItem(prefix+':snapshot:'+JSON.stringify([user,book]),JSON.stringify({user,book,revision,state}));
+ return true;
+}
+function cacheConfirmedSnapshot(state=S,revision=cloudRevision){try{return storeScopedSnapshot(localStorage,K,cloudUser?.id,householdId,revision,state)}catch(e){console.warn('離線快照儲存失敗',e);return false}}
+function pendingKey(){return K+':pending:'+cloudUser.id+':'+householdId}
+function persistPending(){if(!cloudUser||!householdId)return;if(cloudLocalDirty)localStorage.setItem(pendingKey(),JSON.stringify({state:S,revision:cloudRevision}));else localStorage.removeItem(pendingKey())}
+function validCloudRevision(value){const n=Number(value);return Number.isSafeInteger(n)&&n>=1?n:null}
+function recoverPending(raw,remoteRevision,remoteState){if(!raw)return null;const p=JSON.parse(raw);if(!Number.isInteger(p.revision)||p.revision<1)throw Error('本機版本無效，請先備份');const state=normalizeState(p.state);if(remoteState&&remoteRevision>=p.revision&&JSON.stringify(state)===JSON.stringify(normalizeState(remoteState)))return {state,revision:remoteRevision,acknowledged:true,conflict:false};return {state,revision:p.revision,conflict:p.revision!==remoteRevision}}
 async function pullCloudState(){
- const {data,error}=await cloudClient.from('app_state').select('state').eq('household_id',householdId).maybeSingle();
+ const {data,error}=await cloudClient.from('app_state').select('state,revision').eq('household_id',householdId).maybeSingle();
  if(error)throw error;
- if(data&&data.state){S=normalizeState(data.state);localStorage.setItem(K,JSON.stringify(S))}
- else {const {error:writeError}=await cloudClient.from('app_state').upsert({household_id:householdId,state:S,updated_by:cloudUser.id});if(writeError)throw writeError}
+ if(!data?.state&&localStorage.getItem(pendingKey()))throw Error('雲端帳本不存在或無法讀取；本機未同步資料已保留，禁止自動建立帳本。');
+ if(data&&data.state){const remoteRevision=validCloudRevision(data.revision);if(remoteRevision===null)throw Error('雲端版本無效；本機資料已保留，停止 reconnect。');const pending=recoverPending(localStorage.getItem(pendingKey()),remoteRevision,data.state);if(pending?.acknowledged){S=pending.state;cloudRevision=pending.revision;cloudLocalDirty=false;cloudConflict=false;localStorage.setItem(K,JSON.stringify(S));persistPending();return}if(pending){S=pending.state;cloudRevision=pending.revision;cloudLocalDirty=true;cloudConflict=pending.conflict;if(!cloudConflict)scheduleCloudSave();return}S=normalizeState(data.state);cloudRevision=Number(data.revision)||1;localStorage.setItem(K,JSON.stringify(S));cloudLocalDirty=false;cloudConflict=false}
+ else {const {error:writeError}=await cloudClient.from('app_state').insert({household_id:householdId,state:S,updated_by:cloudUser.id});if(writeError)throw writeError;const {data:created,error:readError}=await cloudClient.from('app_state').select('revision').eq('household_id',householdId).single();if(readError)throw readError;cloudRevision=Number(created.revision)||1;cloudLocalDirty=false;cloudConflict=false}
+}
+async function verifyWriteMembership(client,userId,bookId){
+ const {data,error}=await client.from('household_members').select('household_id').eq('user_id',userId).eq('household_id',bookId).maybeSingle();
+ if(error)throw error;
+ return data?.household_id===bookId;
+}
+function classifyWriteRevision(expected, remote, localState) {
+ if(!remote||!Number.isSafeInteger(Number(remote.revision))||Number(remote.revision)<1)return 'retry';
+ if(Number(remote.revision)===expected)return 'write';
+ if(Number(remote.revision)>expected&&JSON.stringify(remote.state)===localState)return 'ack';
+ return 'conflict';
 }
 function scheduleCloudSave(){
- if(!cloudClient||!cloudUser||!householdId)return;
+ if(!cloudClient||!cloudUser||!householdId||cloudConflict||!cloudLocalDirty)return;
  clearTimeout(cloudTimer);cloudTimer=setTimeout(async()=>{
-  if(cloudBusy)return;
-  cloudBusy=true;
+  if(paymentBusy||cloudConflict||!cloudLocalDirty||!cloudClient||!cloudUser||!householdId)return;
+  if(cloudBusy){cloudSaveQueued=true;return}
+  cloudBusy=true;cloudSaveQueued=false;
+  const snapshot=JSON.stringify(S),expectedRevision=cloudRevision;
+  const writeUser=cloudUser.id,writeBook=householdId,writeClient=cloudClient;
   try{
-   const {error}=await cloudClient.from('app_state').upsert({household_id:householdId,state:S,updated_by:cloudUser.id});
-   if(error)throw error;
-   setCloudStatus('雲端已同步 · '+new Date().toLocaleTimeString('zh-HK',{hour:'2-digit',minute:'2-digit'}));
-  }catch(e){setCloudStatus('雲端同步失敗；本機仍有暫存。請勿清除網站資料。',false);console.error(e)}
-  finally{cloudBusy=false}
+   if(!Number.isInteger(expectedRevision)||expectedRevision<1)throw new Error('雲端版本尚未載入，已停止寫入以保護資料。請重新整理後再試。');
+   const member=await verifyWriteMembership(writeClient,writeUser,writeBook);
+   if(cloudUser?.id!==writeUser||householdId!==writeBook||cloudClient!==writeClient||cloudRevision!==expectedRevision||cloudConflict)return;
+   if(!member){cloudConflict=true;setCloudStatus('帳本身份已變更，未同步資料已保留；請先備份。',false);return}
+   const {data:remoteBeforeWrite,error:revisionReadError}=await writeClient.from('app_state').select('state,revision').eq('household_id',writeBook).single();
+   if(cloudUser?.id!==writeUser||householdId!==writeBook||cloudClient!==writeClient||cloudRevision!==expectedRevision||cloudConflict)return;
+   if(revisionReadError)throw revisionReadError;
+   const revisionDecision=classifyWriteRevision(expectedRevision,remoteBeforeWrite,snapshot);
+   if(revisionDecision==='retry')throw new Error('無法確認雲端版本');
+   if(revisionDecision==='conflict'){cloudConflict=true;persistPending();setCloudStatus('雲端版本已變更；本機修改已保留，請先備份。',false);return}
+   if(revisionDecision==='ack'){
+    cloudRevision=Number(remoteBeforeWrite.revision);cacheConfirmedSnapshot(JSON.parse(snapshot),cloudRevision);
+    cloudLocalDirty=JSON.stringify(S)!==snapshot;persistPending();
+    if(cloudLocalDirty)cloudSaveQueued=true;else setCloudStatus('雲端已同步');
+    return;
+   }
+   const {data,error}=await writeClient.rpc('save_app_state',{p_household_id:writeBook,p_expected_revision:expectedRevision,p_state:JSON.parse(snapshot)});
+   if(cloudUser?.id!==writeUser||householdId!==writeBook||cloudClient!==writeClient)return;
+   if(error){
+    const message=String(error.message||error);
+    if(/REVISION_CONFLICT|版本衝突|STALE_REVISION/i.test(message)){
+     cloudConflict=true;cloudLocalDirty=true;
+     setCloudStatus('偵測到雲端版本已更新。本機修改已保留，已暫停自動同步；請先匯出本機備份，再重新載入雲端資料處理衝突。',false);
+     return;
+    }
+    throw error;
+   }
+   const savedRevision=validCloudRevision(data);if(savedRevision===null)throw new Error('雲端回傳版本無效；本機修改仍保留。');cloudRevision=savedRevision;
+   cacheConfirmedSnapshot(JSON.parse(snapshot),cloudRevision);
+   if(JSON.stringify(S)===snapshot){cloudLocalDirty=false;persistPending();setCloudStatus('雲端已同步 · '+new Date().toLocaleTimeString('zh-HK',{hour:'2-digit',minute:'2-digit'}))}
+   else{cloudLocalDirty=true;persistPending();cloudSaveQueued=true}
+  }catch(e){cloudLocalDirty=true;setCloudStatus('雲端同步失敗；本機仍有暫存。請勿清除網站資料。',false);console.error(e)}
+  finally{cloudBusy=false;if(cloudSaveQueued&&!cloudConflict){cloudSaveQueued=false;scheduleCloudSave()}}
  },700);
 }
+// Polling fallback for iOS Safari when Realtime websocket events are delayed or suspended.
+let cloudPollTimer=null,cloudPollBusy=false;
+const PRIVATE_IDLE_REFRESH_MS=15000;
+let privateRefreshAt=0,privateReconcileCheckpoint=null;
+async function pollCloudRevision(){
+ if(cloudPollBusy||paymentBusy||!cloudClient||!cloudUser||!householdId||cloudBusy||cloudLocalDirty||cloudConflict||document.hidden||!navigator.onLine)return;
+ const client=cloudClient,user=cloudUser.id,book=householdId,epoch=privateEpoch;
+ const matches=()=>client===cloudClient&&user===cloudUser?.id&&book===householdId&&epoch===privateEpoch;
+ cloudPollBusy=true;
+ try{
+  const {data,error}=await client.from('app_state').select('revision').eq('household_id',book).maybeSingle();
+  if(error||!data||!matches()||paymentBusy||cloudLocalDirty||cloudBusy||cloudConflict)return;
+  const polledRevision=validCloudRevision(data.revision);if(polledRevision===null||polledRevision<=Number(cloudRevision||0))return;
+  const {data:latest,error:readError}=await client.from('app_state').select('state,revision').eq('household_id',book).single();
+  if(readError||!latest||!matches()||paymentBusy||cloudLocalDirty||cloudBusy||cloudConflict)return;
+  const latestRevision=validCloudRevision(latest.revision);if(latestRevision===null||latestRevision<=Number(cloudRevision||0))return;
+  S=normalizeState(latest.state);cloudRevision=latestRevision;cacheConfirmedSnapshot();
+  localStorage.setItem(K,JSON.stringify(S));render();setCloudStatus('已接收另一部裝置更新');
+ }catch(e){console.error('雲端輪詢失敗',e)}
+ finally{cloudPollBusy=false}
+}
+function privateRefreshDue(){
+ if(document.hidden||paymentBusy||privateBusy||!privateScope()||!navigator.onLine)return false;
+ if(U.tab==='pots'&&document.activeElement?.closest?.('#pot-panel'))return false;
+ const urgent=!ownPrivateReady()||!!privateError||!!privateState?.pendingPayment||privateIssues.length>0||sharedConfirmed()&&privateReconcileCheckpoint?.shared!==cloudRevision;
+ if(urgent)return true;
+ // Keep the add form responsive while the user is keying in a calculation.
+ if(amountPadOpen&&U.tab==='add')return false;
+ return Date.now()-privateRefreshAt>=PRIVATE_IDLE_REFRESH_MS;
+}
+async function cloudPollTick(){
+ if(cloudLocalDirty&&!cloudConflict&&!cloudBusy&&cloudClient&&cloudUser&&householdId&&navigator.onLine)scheduleCloudSave();
+ else await pollCloudRevision();
+ if(privateRefreshDue())refreshPrivatePots(false);
+}
+function startCloudPolling(){
+ if(cloudPollTimer)clearInterval(cloudPollTimer);
+ cloudPollTimer=setInterval(cloudPollTick,5000);
+}
+window.addEventListener('online',()=>{cloudPollTick()});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)cloudPollTick()});
 function subscribeCloud(){
  if(!cloudClient||!householdId)return;
  if(cloudChannel)cloudClient.removeChannel(cloudChannel);
  cloudChannel=cloudClient.channel('household-state-'+householdId).on('postgres_changes',{event:'UPDATE',schema:'public',table:'app_state',filter:'household_id=eq.'+householdId},async payload=>{
-  if(payload.new&&payload.new.updated_by!==cloudUser?.id&&payload.new.state){
-   try{S=normalizeState(payload.new.state);localStorage.setItem(K,JSON.stringify(S));render();setCloudStatus('已接收另一部裝置更新')}
+  if(paymentBusy)return; // fresh confirmed read/poll follows the private payment operation
+  if(payload.new&&payload.new.state){
+   const incomingRevision=validCloudRevision(payload.new.revision);
+   if(incomingRevision===null||incomingRevision<=Number(cloudRevision||0))return;
+   if(cloudLocalDirty){
+    // A same-account device can receive its own save event before the RPC response.
+    // Treat an identical state as an acknowledgement, not as a competing edit.
+    try{
+     const incomingState=normalizeState(payload.new.state);
+     if(JSON.stringify(incomingState)===JSON.stringify(S)){
+      // The RPC response owns revision advancement while a save is in flight.
+      return;
+     }
+    }catch(e){console.error('雲端資料格式不正確',e)}
+    cloudConflict=true;setCloudStatus('偵測到另一部裝置更新，而本機亦有未確認修改。已暫停自動覆寫；請先備份兩邊資料。',false);return
+   }
+   try{S=normalizeState(payload.new.state);cloudRevision=incomingRevision||cloudRevision;cacheConfirmedSnapshot();localStorage.setItem(K,JSON.stringify(S));render();setCloudStatus('已接收另一部裝置更新')}
    catch(e){console.error('雲端資料格式不正確',e)}
   }
  }).subscribe();
+ startCloudPolling();
 }
 async function signOutCloud(){
  if(!cloudClient)return;
  if(!confirm('確定登出？未同步資料請先確認已備份。'))return;
+ if(cloudPollTimer){clearInterval(cloudPollTimer);cloudPollTimer=null;}
  if(cloudChannel)await cloudClient.removeChannel(cloudChannel);
- await cloudClient.auth.signOut();cloudUser=null;householdId=null;showAuth();
+ clearPrivateContext();await cloudClient.auth.signOut();cloudUser=null;householdId=null;loadMyRole();showAuth();
 }
 function save(){
- try{localStorage.setItem(K,JSON.stringify(S));scheduleCloudSave();return true}
- catch(e){toast('儲存失敗：瀏覽器儲存空間可能不足，請先匯出備份',true);return false}
+ if(paymentBusy||ownPrivateReady()&&privateState.pendingPayment){toast('付款待同步，請先完成再修改帳本。',true);return false}
+ let previousState,previousPending,previousDirty,hadState=false,hadPending=false;
+ try{
+  if(legacyPrivateHold||!cloudUser||!householdId||!Number.isInteger(cloudRevision)||cloudRevision<1){toast('帳本尚未安全載入，已停止儲存',true);return false}
+  previousState=localStorage.getItem(K);hadState=previousState!==null;
+  const pk=pendingKey();previousPending=localStorage.getItem(pk);hadPending=previousPending!==null;
+  previousDirty=cloudLocalDirty;
+  if(S.pots!==undefined||S.tx.some(t=>t.potPayment!==undefined))throw Error('私人資料不可存入共用帳本');
+  localStorage.setItem(K,JSON.stringify(S));
+  if(cloudClient&&cloudUser&&householdId){cloudLocalDirty=true;persistPending()}
+  scheduleCloudSave();return true;
+ }catch(e){
+  try{if(hadState)localStorage.setItem(K,previousState);else localStorage.removeItem(K)}catch(restoreError){}
+  try{const pk=pendingKey();if(hadPending)localStorage.setItem(pk,previousPending);else localStorage.removeItem(pk)}catch(restoreError){}
+  if(previousDirty!==undefined)cloudLocalDirty=previousDirty;
+  toast('儲存失敗：瀏覽器儲存空間可能不足，已嘗試還原本機快照；請先匯出備份',true);return false;
+ }
 }
-const U={tab:'add',type:'expense',group:'共同',payer:'Mrs Meow',cat:null,sub:null,editId:null,bGroup:'共同',rGroup:'合計',month:ld().slice(0,7),limit:50};
+const U={tab:'records',type:'expense',group:'Mrs Meow',payer:'Mrs Meow',splitMode:'equal',shareMrs:0,shareMr:0,saving:false,potChoice:null,plannedPotChoices:Object.create(null),cat:null,sub:null,editId:null,bGroup:'Mrs Meow',rGroup:'合計',month:ld().slice(0,7),limit:50};
+const ROLE_KEY='meow_cloud_prod_release_1_role_';
+let myRole='Mrs Meow';
+function roleKey(){return ROLE_KEY+(cloudUser?.id||'local')}
+function loadMyRole(){try{myRole=localStorage.getItem(roleKey())==='Mr Meow'?'Mr Meow':'Mrs Meow'}catch(e){myRole='Mrs Meow'};if(!U.editId&&U.type==='expense'){U.group=myRole;U.payer=myRole}}
+function groupOrder(){return [myRole,myRole==='Mrs Meow'?'Mr Meow':'Mrs Meow','共同']}
+function setMyRole(role){
+ if(!P.includes(role))return;
+ if(ownPrivateReady()&&privateState.autoRole&&privateState.autoRole!==role)return toast('此帳戶已連結 '+privateState.autoRole+' 的分攤；不可直接更換身份，避免重複扣款。',true);
+ try{localStorage.setItem(roleKey(),role)}catch(e){toast('身份設定無法儲存，請檢查瀏覽器儲存空間',true);return}
+ myRole=role;
+ if(!U.editId&&U.type==='expense'){U.group=role;U.payer=role}
+ privateReconcileCheckpoint=null;renderSettings();toast('已設定身份：'+role);if(privateScope()&&navigator.onLine)refreshPrivatePots(true);
+}
 const cat=id=>S.cats.find(c=>c.id===id);
 const mains=(type,all=false)=>S.cats.filter(c=>c.type===type&&!c.parentId&&(all||!c.archived));
 const subs=id=>S.cats.filter(c=>c.parentId===id&&!c.archived);
 const sum=a=>a.reduce((s,t)=>s+(Number(t.amount)||0),0);
-const spent=(g,cid,m)=>sum(S.tx.filter(t=>t.type==='expense'&&t.group===g&&t.categoryId===cid&&t.date.startsWith(m)));
+const spent=(g,cid,m)=>sum(S.tx.filter(t=>t.type==='expense'&&t.categoryId===cid&&t.date.startsWith(m)).map(t=>{
+ if(g==='共同')return !t.shares&&t.group==='共同'?Number(t.amount):0;
+ if(t.shares)return Number(t.shares[g]||0);
+ return t.group===g?Number(t.amount):0;
+}));
 const seg=(items,act,fn)=>items.map(i=>`<button type="button" onclick="${fn}('${esc(i)}')" class="flex-1 py-2 rounded-xl text-xs font-bold ${i===act?'bg-white text-brand-700 shadow-sm':'text-slate-600'}">${esc(i)}</button>`).join('');
 const catPath=t=>{const m=cat(t.categoryId)||{name:'未知分類'},s=cat(t.subCategoryId);return s?`${m.name} > ${s.name}`:m.name};
 let tt;
 function toast(msg,warn=false){$('toast-msg').textContent=(warn?'⚠️ ':'✅ ')+msg;$('toast').classList.add('on');clearTimeout(tt);tt=setTimeout(()=>$('toast').classList.remove('on'),3500)}
-function switchTab(t){U.tab=t;U.limit=50;render()}
+function switchTab(t){const entering=t==='add'&&U.tab!=='add';if(t!=='add')closeAmountKeypad();U.tab=t;U.limit=50;render();const main=document.querySelector('main');if(main)main.scrollTop=0;if(entering){setTimeout(()=>{if(U.tab==='add')$('tx-amount').focus({preventScroll:true})},100)}}
 function shiftMonth(d){let[y,m]=U.month.split('-').map(Number);m+=d;if(m<1){m=12;y--}if(m>12){m=1;y++}U.month=`${y}-${pad(m)}`;render()}
 function render(){
  TABS.forEach(([k])=> $('view-'+k).classList.toggle('hidden',k!==U.tab));
- $('nav').innerHTML=TABS.map(([k,i,n])=>`<button type="button" onclick="switchTab('${k}')" aria-current="${k===U.tab?'page':'false'}" class="flex flex-col items-center py-1 ${k===U.tab?'text-brand-600 font-bold':'text-slate-400'}"><span class="text-lg">${i}</span><span class="text-[10px]">${n}</span></button>`).join('');
+ $('nav').innerHTML=TABS.map(([k,i,n])=>`<button type="button" onclick="switchTab('${k}')" aria-current="${k===U.tab?'page':'false'}" class="flex flex-col items-center py-1 min-w-0 ${k===U.tab?'text-brand-600 font-bold':'text-slate-400'} ${k==='add'?'rounded-xl bg-brand-50':''}"><span class="text-lg">${i}</span><span class="text-[10px]">${n}</span></button>`).join('');
  $('monthbar').classList.toggle('hidden',!['budget','records','reports'].includes(U.tab));
+ $('add-submit-bar').classList.toggle('hidden',U.tab!=='add');
  const[y,m]=U.month.split('-');$('month-label').textContent=`${y}年${+m}月`;
- ({add:renderAdd,budget:renderBudget,records:renderRecords,reports:renderReports,settings:renderSettings})[U.tab]();
+ ({add:renderAdd,budget:renderBudget,records:renderRecords,reports:renderReports,pots:renderPots,settings:renderSettings})[U.tab]();
 }
 function renderAdd(){
  $('type-seg').innerHTML=[['expense','⬇️ 支出'],['income','⬆️ 收入']].map(([k,n])=>`<button type="button" onclick="setType('${k}')" class="py-2.5 rounded-xl font-bold text-sm ${U.type===k?'bg-white text-brand-700 shadow-sm':'text-slate-500'}">${n}</button>`).join('');
- $('group-seg').innerHTML=G.map(g=>`<button type="button" onclick="setGroup('${g}')" class="py-2 text-xs font-bold rounded-xl border ${g===U.group?'border-brand-600 bg-brand-50 text-brand-700':'border-slate-200 bg-white text-slate-600'}">${g}</button>`).join('');
- const showP=U.type==='expense'&&U.group==='共同';$('payer-box').classList.toggle('hidden',!showP);
- $('payer-seg').innerHTML=P.map(p=>`<button type="button" onclick="U.payer='${p}';renderAdd()" class="py-2 text-xs font-bold rounded-xl border ${p===U.payer?'border-amber-500 bg-amber-50 text-amber-800':'border-slate-200 bg-white text-slate-600'}">${p} 俾</button>`).join('');
+ $('group-seg').innerHTML=groupOrder().map(g=>`<button type="button" onclick="setGroup('${g}')" class="py-2 text-xs font-bold rounded-xl border ${g===U.group?'border-brand-600 bg-brand-50 text-brand-700':'border-slate-200 bg-white text-slate-600'}">${g}</button>`).join('');
+ const showP=U.type==='expense';$('payer-box').classList.toggle('hidden',!showP);
+ $('payer-seg').innerHTML=P.map(p=>`<button type="button" onclick="U.payer='${p}';renderAdd()" class="py-2 text-xs font-bold rounded-xl border ${p===U.payer?'border-amber-500 bg-amber-50 text-amber-800':'border-slate-200 bg-white text-slate-600'}">${p} 付款</button>`).join('');
+ const showSplit=U.type==='expense'&&U.group==='共同';$('split-box').classList.toggle('hidden',!showSplit);
+ $('split-seg').innerHTML=[['equal','平均分攤'],['custom','自訂金額']].map(([k,n])=>`<button type="button" onclick="U.splitMode='${k}';renderAdd()" class="py-2 text-xs font-bold rounded-xl border ${U.splitMode===k?'border-amber-500 bg-amber-100 text-amber-900':'border-slate-200 bg-white text-slate-600'}">${n}</button>`).join('');
+ $('custom-split').classList.toggle('hidden',!showSplit||U.splitMode!=='custom');
+ $('share-mrs').value=U.shareMrs??'';$('share-mr').value=U.shareMr??'';
+ $('split-hint').textContent=U.splitMode==='equal'?'共同開支預設由雙方平均分攤。':'兩人負擔金額必須加起來等於整筆開支。';
  const ms=mains(U.type);if(!ms.some(c=>c.id===U.cat))U.cat=ms[0]?.id||null;
  $('cat-chips').innerHTML=ms.map(c=>`<button type="button" onclick="U.cat='${esc(c.id)}';U.sub=null;renderAdd()" class="py-2.5 px-1 rounded-2xl text-xs font-bold flex flex-col items-center gap-1 border ${c.id===U.cat?'bg-brand-600 text-white border-brand-600 shadow-md':'bg-white text-slate-700 border-slate-200'}"><span>${esc(c.icon||'🏷️')}</span><span class="truncate w-full text-center">${esc(c.name)}</span></button>`).join('')||'<div class="col-span-3 text-xs text-slate-400 py-3">未有分類，請先到「設定」新增。</div>';
  const ss=U.cat?subs(U.cat):[];if(U.sub&&!ss.some(s=>s.id===U.sub))U.sub=null;
  $('sub-box').classList.toggle('hidden',!ss.length);
  $('sub-chips').innerHTML=`<button type="button" onclick="U.sub=null;renderAdd()" class="py-1.5 px-3 rounded-xl text-xs font-bold border ${!U.sub?'bg-slate-800 text-white':'bg-white text-slate-600 border-slate-200'}">唔使細分</button>`+ss.map(s=>`<button type="button" onclick="U.sub='${esc(s.id)}';renderAdd()" class="py-1.5 px-3 rounded-xl text-xs font-bold border ${U.sub===s.id?'bg-brand-600 text-white border-brand-600':'bg-white text-brand-700 border-brand-200'}">${esc(s.icon||'')} ${esc(s.name)}</button>`).join('');
  if(!$('tx-date').value)$('tx-date').value=ld();
- $('edit-note').classList.toggle('hidden',!U.editId);$('submit-btn').textContent=U.editId?'✓ 更新記帳':'✓ 確定記帳';renderAlerts();
+ $('edit-note').classList.toggle('hidden',!U.editId);$('submit-btn').textContent=U.editId?'✓ 更新記帳':'✓ 確定記帳';renderPaymentPicker();renderAlerts();
 }
-function setType(t){U.type=t;U.cat=null;U.sub=null;renderAdd()}
-function setGroup(g){U.group=g;renderAdd()}
+function setType(t){U.type=t;U.cat=null;U.sub=null;if(t==='expense'&&!U.editId){U.group=myRole;U.payer=myRole}renderAdd()}
+function setGroup(g){U.group=g;if(g==='Mrs Meow')U.payer='Mrs Meow';else if(g==='Mr Meow')U.payer='Mr Meow';U.splitMode='equal';renderAdd()}
 function alertsFor(g,m){const out=[];mains('expense',true).forEach(c=>{const lim=Number((S.budgets[g]||{})[c.id])||0;if(lim>0){const s=spent(g,c.id,m),r=s/lim;if(r>=.8)out.push({g,name:c.name,s,lim,danger:r>=1,r})}});return out}
 function renderAlerts(){
- const m=($('tx-date').value||ld()).slice(0,7),w=alertsFor(U.group,m);
+ const m=($('tx-date').value||ld()).slice(0,7),targets=U.type==='expense'&&U.group==='共同'?P:[U.group],w=targets.flatMap(g=>alertsFor(g,m));
  $('add-warn').innerHTML=w.map(x=>`<div class="p-2.5 rounded-2xl text-xs border ${x.danger?'bg-red-50 text-red-700 border-red-200':'bg-amber-50 text-amber-800 border-amber-200'}"><b>${esc(x.g)} • ${esc(x.name)}</b>：${x.danger?'超出預算！':'已用達80%'}（${m}　${money(x.s)} / ${money(x.lim)}）</div>`).join('');
  $('banner').classList.toggle('hidden',!w.length);
  if(w.length)$('banner-t').textContent=`【${w[0].g} - ${w[0].name}】${w[0].danger?'已爆預算':'預算達 '+Math.round(w[0].r*100)+'%'}`;
 }
-function resetForm(){U.editId=null;U.sub=null;$('tx-amount').value='';$('tx-note').value='';$('tx-date').value=ld();$('banner').classList.add('hidden')}
+function toggleInlineRecurring(){ $('tx-repeat-options').classList.toggle('hidden',!$('tx-repeat').checked) }
+function resetForm(){ closeAmountKeypad();$('tx-repeat').checked=false;$('tx-repeat-frequency').value='monthly';$('tx-repeat-end').value='';toggleInlineRecurring();U.editId=null;U.potChoice=null;U.sub=null;if(U.type==='expense'){U.group=myRole;U.payer=myRole;U.splitMode='equal'};$('tx-amount').value='';$('tx-note').value='';$('tx-date').value=ld();$('banner').classList.add('hidden')}
 function cancelEdit(){resetForm();renderAdd()}
-function submitTx(){
- const amount=Number($('tx-amount').value),date=$('tx-date').value||ld(),note=$('tx-note').value.trim();
+async function submitTx(){
+ const repeatEnabled=!U.editId&&$('tx-repeat').checked;
+ const repeatFrequency=$('tx-repeat-frequency').value,repeatEnd=$('tx-repeat-end').value;
+ const amount=parseAmount($('tx-amount').value),date=$('tx-date').value||ld(),note=$('tx-note').value.trim();
  if(!Number.isFinite(amount)||amount<=0)return toast('請輸入大於 0 嘅有效金額！',true);
  if(!U.cat||!cat(U.cat)||cat(U.cat).archived)return toast('請選擇有效分類！',true);
  if(!date||!/^\d{4}-\d{2}-\d{2}$/.test(date))return toast('請選擇有效日期！',true);
+ if(repeatEnabled&&repeatEnd&&(!dateOnly(repeatEnd)||dateStr(dateOnly(repeatEnd))!==repeatEnd||repeatEnd<date))return toast('週期結束日期不可早於本次交易日期',true);
  if(U.sub&&(!cat(U.sub)||cat(U.sub).parentId!==U.cat||cat(U.sub).archived))U.sub=null;
- const tx={id:U.editId||uid(),type:U.type,group:U.group,payer:(U.type==='expense'&&U.group==='共同')?U.payer:null,amount,categoryId:U.cat,subCategoryId:U.sub,date,note};
- const wasEdit=!!U.editId;
- if(wasEdit)S.tx=S.tx.map(t=>t.id===U.editId?tx:t);else S.tx.unshift(tx);
- if(!save())return;
+ let shares=null;
+ if(U.type==='expense'){
+  if(U.group==='共同'){
+   if(U.splitMode==='custom'){
+    const a=Number(U.shareMrs),b=Number(U.shareMr);
+    if(!Number.isFinite(a)||!Number.isFinite(b)||a<0||b<0||Math.round(a*100)+Math.round(b*100)!==Math.round(amount*100))return toast('兩人分攤金額必須加起來等於開支總額。',true);
+    shares={'Mrs Meow':Math.round(a*100)/100,'Mr Meow':Math.round(b*100)/100};
+   }else{const a=Math.floor(Math.round(amount*100)/2)/100;shares={'Mrs Meow':a,'Mr Meow':Math.round(amount*100)/100-a};}
+  }else shares={'Mrs Meow':U.group==='Mrs Meow'?amount:0,'Mr Meow':U.group==='Mr Meow'?amount:0};
+ }
+ const oldRecurring=S.recurring.slice();
+ let recurring=null;
+ if(repeatEnabled){
+  if(!['weekly','monthly','yearly'].includes(repeatFrequency))return toast('週期頻率不正確',true);
+  const start=dateOnly(date);
+  recurring={id:uid(),type:U.type,group:U.group,payer:U.type==='expense'?U.payer:null,amount:Math.round(amount*100)/100,shares:shares?{...shares}:null,categoryId:U.cat,note,frequency:repeatFrequency,startDate:date,nextDue:nextOccurrence(date,repeatFrequency,start.getDate(),start.getMonth()),anchorDay:start.getDate(),anchorMonth:start.getMonth(),endDate:repeatEnd||null,paused:false};
+ }
+ const tx={id:U.editId||uid(),type:U.type,group:U.group,payer:U.type==='expense'?U.payer:null,shares,amount,categoryId:U.cat,subCategoryId:U.sub,date,note};
+ if(U.saving||paymentBusy)return;
+ closeAmountKeypad();lastPaymentReceipt='';U.saving=true;
+ const wasEdit=!!U.editId,oldTx=S.tx,previous=wasEdit?oldTx.find(t=>t.id===U.editId):null;
+ if(wasEdit&&!previous){U.saving=false;return toast('交易已更新或刪除，請重新選擇。',true)}
+ if(previous?.recurringId){tx.recurringId=previous.recurringId;tx.recurringDueDate=previous.recurringDueDate}
+ if(previous?.autoSharePot===true||(!previous&&tx.type==='expense'&&tx.group==='共同'))tx.autoSharePot=true;
+ let choice;
+ try{choice=paymentChoice(tx,previous,U.potChoice);if(choice.offlineManual)delete tx.autoSharePot}catch(e){U.saving=false;return toast(e.message,true)}
+ if(choice.action==='private'){
+  const outcome=await startPaymentIntent({before:previous,after:tx,source:choice.source,shareRole:choice.shareRole,recurring,plannedId:null});
+  if(outcome!=='done'){if(outcome==='pending'){resetForm();renderAdd()}U.saving=false;return}
+ }else{
+  if(wasEdit)S.tx=oldTx.map(t=>t.id===tx.id?tx:t);else S.tx=[tx,...oldTx];
+  if(recurring)S.recurring.push(recurring);
+  if(!save()){S.tx=oldTx;S.recurring=oldRecurring;U.saving=false;return}
+ }
  const main=cat(U.cat),label=U.sub?`${main.name} > ${cat(U.sub).name}`:main.name;
  let message=`${wasEdit?'已更新':'已記錄'} ${label} ${money(amount)}`,warn=false;
- if(tx.type==='expense'){const m=date.slice(0,7),lim=Number((S.budgets[tx.group]||{})[main.id])||0;if(lim>0){const s=spent(tx.group,main.id,m),rem=lim-s;if(rem<0){message=`已記帳！【${main.name}】超額 ${money(Math.abs(rem))}！`;warn=true}else if(s/lim>=.8){message=`已記帳！【${main.name}】預算達 ${Math.round(s/lim*100)}%，尚餘 ${money(rem)}`;warn=true}}}
- toast(message,warn);resetForm();renderAdd();
+ if(tx.type==='expense'){const m=date.slice(0,7),targets=tx.group==='共同'?P:[tx.group];for(const g of targets){const lim=Number((S.budgets[g]||{})[main.id])||0;if(lim>0){const s=spent(g,main.id,m),rem=lim-s;if(rem<0){message=`已記帳！【${g} - ${main.name}】超額 ${money(Math.abs(rem))}！`;warn=true;break}else if(s/lim>=.8){message=`已記帳！【${g} - ${main.name}】預算達 ${Math.round(s/lim*100)}%，尚餘 ${money(rem)}`;warn=true}}}}
+ if(choice.action==='private'&&lastPaymentReceipt)message+=' · '+lastPaymentReceipt;
+ U.month=date.slice(0,7);toast(message,warn);if(typeof navigator!=='undefined'&&typeof navigator.vibrate==='function')navigator.vibrate(12);resetForm();U.saving=false;renderAdd();
 }
 function renderBudget(){
- $('bg-seg').innerHTML=seg(G,U.bGroup,'setBG');const gb=S.budgets[U.bGroup]||{};let tb=0,ts=0;
+ $('bg-seg').innerHTML=seg(P,U.bGroup,'setBG');const gb=S.budgets[U.bGroup]||{};let tb=0,ts=0;
  $('bg-list').innerHTML=mains('expense',true).map(c=>{const lim=Number(gb[c.id])||0,s=spent(U.bGroup,c.id,U.month);if(c.archived&&!lim&&!s)return'';tb+=lim;ts+=s;const pct=lim>0?Math.round(s/lim*100):0;
  let badge='',col='bg-emerald-500';if(lim>0){if(pct>=100){badge='<span class="bg-red-100 text-red-700 px-2 rounded-full text-[10px] font-bold">已超額</span>';col='bg-red-500'}else if(pct>=80){badge='<span class="bg-amber-100 text-amber-800 px-2 rounded-full text-[10px] font-bold">預警</span>';col='bg-amber-500'}else badge='<span class="bg-emerald-100 text-emerald-800 px-2 rounded-full text-[10px] font-bold">正常</span>'}
  return `<div class="bg-white p-3.5 rounded-2xl border border-slate-100 shadow-sm space-y-2"><div class="flex items-center justify-between gap-2"><div class="flex items-center gap-2 min-w-0"><div class="w-8 h-8 rounded-xl bg-slate-100 flex items-center justify-center shrink-0">${esc(c.icon||'🏷️')}</div><div class="min-w-0"><div class="text-xs font-bold flex gap-1.5 items-center flex-wrap">${esc(c.name)} ${badge}</div><div class="text-[11px] text-slate-400">已用 ${money(s)}</div></div></div><label class="flex items-center gap-1 shrink-0"><span class="text-xs text-slate-400">$</span><input type="number" min="0" step="0.01" inputmode="decimal" value="${lim}" aria-label="${esc(c.name)}預算" onchange="setBudget('${esc(c.id)}',this.value)" class="w-20 bg-slate-50 border border-slate-200 rounded-lg px-2 py-1 text-right text-xs font-bold"></label></div><div class="w-full bg-slate-100 h-2 rounded-full overflow-hidden"><div class="${col} h-full" style="width:${Math.min(Math.max(pct,0),100)}%"></div></div></div>`;
  }).join('')||'<div class="text-center text-xs text-slate-400 py-6">暫無分類</div>';
  const tp=tb>0?Math.round(ts/tb*100):0;$('bg-amt').textContent=`${money(ts)} / ${money(tb)}`;$('bg-badge').textContent=tp+'%';$('bg-bar').style.width=Math.min(Math.max(tp,0),100)+'%';$('bg-bar').className='h-full rounded-full '+(tp>=100?'bg-red-400':tp>=80?'bg-amber-300':'bg-emerald-400');
 }
-function setBG(g){U.bGroup=g;renderBudget()}
+function setBG(g){if(!P.includes(g))return;U.bGroup=g;renderBudget()}
 function setBudget(id,v){const n=Number(v);if(v===''||!Number.isFinite(n)||n<0){toast('請輸入 0 或以上嘅數字',true);return renderBudget()}S.budgets[U.bGroup]=S.budgets[U.bGroup]||{};S.budgets[U.bGroup][id]=n;if(save()){renderBudget();toast(`已更新【${U.bGroup}】預算`)}}
 function renderRecords(){
  const fg=$('f-group').value,ft=$('f-type').value,q=$('f-q').value.trim().toLocaleLowerCase();
- const list=S.tx.filter(t=>t.date.startsWith(U.month)&&(fg==='ALL'||t.group===fg)&&(ft==='ALL'||t.type===ft)&&(!q||(t.note||'').toLocaleLowerCase().includes(q)||catPath(t).toLocaleLowerCase().includes(q)||t.group.toLocaleLowerCase().includes(q)))
+ const categorySelect=$('f-category'),selectedCategory=categorySelect.value;
+ const categories=S.cats.filter(c=>!c.parentId&&(ft==='ALL'||c.type===ft)).sort((a,b)=>a.name.localeCompare(b.name,'zh-HK'));
+ categorySelect.innerHTML='<option value="ALL">全部分類</option>'+categories.map(c=>'<option value="'+esc(c.id)+'">'+esc(c.icon||'')+' '+esc(c.name)+'</option>').join('');
+ categorySelect.value=categories.some(c=>c.id===selectedCategory)?selectedCategory:'ALL';
+ const fc=categorySelect.value;
+ const subSelect=$('f-subcategory'),previousSub=subSelect.value;
+ const childCategories=fc==='ALL'?[]:S.cats.filter(c=>c.parentId===fc);
+ subSelect.innerHTML='<option value="ALL">全部子分類</option>'+childCategories.map(c=>'<option value="'+esc(c.id)+'">'+esc(c.name)+'</option>').join('');
+ subSelect.value=childCategories.some(c=>c.id===previousSub)?previousSub:'ALL';
+ subSelect.classList.toggle('hidden',childCategories.length===0);
+ const fs=subSelect.value;
+ const list=S.tx.filter(t=>t.date.startsWith(U.month)&&(fg==='ALL'||t.group===fg)&&(ft==='ALL'||t.type===ft)&&(fc==='ALL'||t.categoryId===fc)&&(fs==='ALL'||t.subCategoryId===fs)&&(!q||(t.note||'').toLocaleLowerCase().includes(q)||catPath(t).toLocaleLowerCase().includes(q)||t.group.toLocaleLowerCase().includes(q)))
  .sort((a,b)=>b.date.localeCompare(a.date)||String(b.id).localeCompare(String(a.id)));
  if(!list.length){$('rec-list').innerHTML='<div class="text-center text-xs text-slate-400 py-8">呢個月冇符合條件嘅紀錄</div>';return}
  const shown=list.slice(0,U.limit);let html='',last='';
@@ -364,42 +790,982 @@ function renderRecords(){
  if(list.length>shown.length)html+=`<button type="button" onclick="U.limit+=50;renderRecords()" class="w-full py-2 text-xs font-bold text-brand-700 bg-brand-50 rounded-xl">載入更多（尚有 ${list.length-shown.length} 筆）</button>`;
  $('rec-list').innerHTML=html;
 }
-function editTx(id){const t=S.tx.find(x=>x.id===id);if(!t)return;Object.assign(U,{editId:id,type:t.type,group:t.group,payer:t.payer||'Mrs Meow',cat:t.categoryId,sub:t.subCategoryId,tab:'add'});$('tx-amount').value=t.amount;$('tx-date').value=t.date;$('tx-note').value=t.note||'';render()}
-function delTx(id){if(!confirm('確定刪除此筆記帳？'))return;S.tx=S.tx.filter(t=>t.id!==id);if(save()){toast('紀錄已刪除');renderRecords()}}
+function editTx(id){$('tx-repeat').checked=false;toggleInlineRecurring();const t=S.tx.find(x=>x.id===id);if(!t)return;Object.assign(U,{editId:id,potChoice:null,type:t.type,group:t.group,payer:t.payer||(t.group==='Mr Meow'?'Mr Meow':'Mrs Meow'),splitMode:t.group==='共同'&&(!t.shares||Math.abs(Number(t.shares['Mrs Meow'])-Number(t.shares['Mr Meow']))>0.001)?'custom':'equal',shareMrs:t.shares?.['Mrs Meow']??'',shareMr:t.shares?.['Mr Meow']??'',cat:t.categoryId,sub:t.subCategoryId,tab:'add'});$('tx-amount').value=t.amount;$('tx-date').value=t.date;$('tx-note').value=t.note||'';render()}
+function delTx(id){
+ if(paymentBusy)return;
+ if(ownPrivateReady()&&privateState.pendingPayment)return toast('已有一筆付款待同步，請先完成。',true);
+ if(!confirm('確定刪除此筆記帳？'))return;
+ const oldTx=S.tx,oldPlanned=S.planned;
+ const removed=oldTx.find(t=>t.id===id);
+ S.tx=oldTx.filter(t=>t.id!==id);
+ if(removed&&removed.recurringId){
+  S.planned=oldPlanned.map(p=>p.recurringId===removed.recurringId&&p.dueDate===removed.recurringDueDate?{...p,status:'planned'}:p);
+ }
+ if(!save()){S.tx=oldTx;S.planned=oldPlanned;return}
+ toast('紀錄已刪除');renderRecords()
+}
+function settlementTotals(state,through=null,from=null){
+ const balance={'Mrs Meow':0,'Mr Meow':0},paid={'Mrs Meow':0,'Mr Meow':0},shares={'Mrs Meow':0,'Mr Meow':0},transfers={'Mrs Meow':0,'Mr Meow':0};let tracked=0,legacy=0,repaid=0,joint=0,personalAdvance=0;
+ const within=d=>(!through||d<=through)&&(!from||d>=from);
+ for(const t of state.tx){
+  if(t.type!=='expense'||!within(t.date))continue;
+  if(!t.shares){if(t.group==='共同')legacy+=Math.round(Number(t.amount)*100)||0;continue}
+  const amount=Math.round(Number(t.amount)*100),a=Math.round(Number(t.shares['Mrs Meow']||0)*100),b=Math.round(Number(t.shares['Mr Meow']||0)*100);
+  if(a+b!==amount||!P.includes(t.payer))continue;
+  if(t.group==='共同')joint+=amount;else if(t.group!==t.payer)personalAdvance+=amount;else continue;
+  tracked+=amount;paid[t.payer]+=amount;shares['Mrs Meow']+=a;shares['Mr Meow']+=b;balance['Mrs Meow']-=a;balance['Mr Meow']-=b;balance[t.payer]+=amount;
+ }
+ for(const r of state.repayments){
+  if(!within(r.date))continue;const amount=Math.round(Number(r.amount)*100);
+  if(amount>0&&P.includes(r.from)&&P.includes(r.to)&&r.from!==r.to){balance[r.from]+=amount;balance[r.to]-=amount;transfers[r.from]+=amount;transfers[r.to]-=amount;repaid+=amount}
+ }
+ const diff=balance['Mrs Meow'],outstanding=Math.abs(diff)/100;
+ return {tracked,legacy,repaid,joint,personalAdvance,paid,shares,transfers,balance,outstanding,debtor:diff>0?'Mr Meow':diff<0?'Mrs Meow':null,creditor:diff>0?'Mrs Meow':diff<0?'Mr Meow':null};
+}
+function monthSettlement(state,month){
+ const start=month+'-01',before=month+'-00',end=month+'-31';
+ return {opening:settlementTotals(state,before),period:settlementTotals(state,end,start),closing:settlementTotals(state,end)};
+}
+function currentSettlement(date=ld()){return settlementTotals(S,date)}
+function settlementLabel(st){return !st.debtor?'已平帳，無需轉帳':st.debtor+' 尚欠 '+money(st.outstanding)+' 畀 '+st.creditor}
+function submitRepayment(full=false){
+ const date=full?ld():$('repay-date').value||ld();
+ if(!dateOnly(date)||dateStr(dateOnly(date))!==date||date>ld())return toast('請選擇今天或以前的有效還款日期。',true);
+ const st=currentSettlement(date),today=currentSettlement();
+ const from=full?st.debtor:$('repay-from').value,to=full?st.creditor:$('repay-to').value,amount=full?st.outstanding:Number($('repay-amount').value),note=$('repay-note').value.trim();
+ if(!P.includes(from)||!P.includes(to)||from===to)return toast(full?'目前已平帳，無需轉帳。':'請選擇不同的還款人及收款人。',true);
+ if(!Number.isFinite(amount)||!Number.isSafeInteger(Math.round(amount*100))||Math.round(amount*100)<=0)return toast('請輸入大於 0 的還款金額。',true);
+ if(!st.debtor||from!==st.debtor||to!==st.creditor||from!==today.debtor||to!==today.creditor)return toast('還款方向與所選日期或目前欠款方向不一致。',true);
+ if(Math.round(amount*100)>Math.round(Math.min(st.outstanding,today.outstanding)*100))return toast('還款金額不可超過所選日期或目前欠款。',true);
+ if(cloudConflict||navigator.onLine&&!sharedConfirmed())return toast('請先完成共同帳本同步，再記錄還款。',true);
+ if(!navigator.onLine&&!confirm('目前離線，還款會先暫存；連線後若有另一帳戶更新，將停止同步以供核對。確定？'))return;
+ if(!confirm('確認已實際轉帳？'+from+' → '+to+' '+money(amount)+'。只更新結算欠款，不會再次扣存錢筒。'))return;
+ const old=S.repayments;S.repayments=[...old,{id:uid(),from,to,amount:Math.round(amount*100)/100,date,note}];
+ if(!save()){S.repayments=old;return}
+ $('repay-amount').value='';$('repay-note').value='';toast((navigator.onLine?'還款已記錄':'還款已暫存，待連線同步')+'；原支出及私人存錢筒不變。');renderReports();
+}
+function deleteRepayment(id){if(!confirm('確定刪除此筆還款紀錄？原本開支會保留。'))return;const old=S.repayments;S.repayments=old.filter(r=>r.id!==id);if(save()){toast('還款紀錄已刪除');renderReports()}else S.repayments=old}
 function setRG(g){U.rGroup=g;renderReports()}
 function renderReports(){
- $('rp-seg').innerHTML=seg(['合計',...G],U.rGroup,'setRG');
- const tx=S.tx.filter(t=>t.date.startsWith(U.month)&&(U.rGroup==='合計'||t.group===U.rGroup)),ex=tx.filter(t=>t.type==='expense'),inc=sum(tx.filter(t=>t.type==='income')),tot=sum(ex),bal=inc-tot;
+ if(!['合計',...P].includes(U.rGroup))U.rGroup='合計';
+ $('rp-seg').innerHTML=seg(['合計',...P],U.rGroup,'setRG').replace('>合計<','>家庭總計<');
+ $('settlement-panel').classList.toggle('hidden',U.rGroup!=='合計');
+ const tx=S.tx.filter(t=>t.date.startsWith(U.month));
+ const reportAmount=t=>{
+  const amount=Number(t.amount)||0;
+  if(U.rGroup==='合計')return amount;
+  if(t.group===U.rGroup)return amount;
+  if(t.group!=='共同'||t.type!=='expense')return 0;
+  if(!t.shares)return 0;
+  const a=Math.round(Number(t.shares['Mrs Meow']||0)*100),b=Math.round(Number(t.shares['Mr Meow']||0)*100);
+  return a+b===Math.round(amount*100)?Number(t.shares[U.rGroup]||0):0;
+ };
+ const ex=tx.filter(t=>t.type==='expense'&&reportAmount(t)>0).map(t=>({...t,amount:reportAmount(t)}));
+ const inc=sum(tx.filter(t=>t.type==='income'&&(U.rGroup==='合計'||t.group===U.rGroup))),tot=sum(ex),bal=inc-tot;
+ const unallocated=U.rGroup==='合計'?0:tx.filter(t=>t.type==='expense'&&t.group==='共同'&&(!t.shares||Math.round((Number(t.shares['Mrs Meow']||0)+Number(t.shares['Mr Meow']||0))*100)!==Math.round(Number(t.amount)*100))).length;
  $('rp-sum').innerHTML=[['收入',inc,'text-emerald-600'],['支出',tot,'text-red-500'],['結餘',bal,bal<0?'text-red-500':'text-slate-800']].map(([n,v,c])=>`<div class="bg-slate-50 rounded-2xl p-2.5 border border-slate-100"><div class="text-[11px] text-slate-400">${n}</div><div class="font-extrabold text-sm ${c}">${money(v)}</div></div>`).join('');
  let h='';mains('expense',true).forEach(m=>{const mt=ex.filter(t=>t.categoryId===m.id),mv=sum(mt);if(!mv)return;const rows=S.cats.filter(c=>c.parentId===m.id).map(s=>[s.name,sum(mt.filter(t=>t.subCategoryId===s.id))]);rows.push(['未細分',sum(mt.filter(t=>!t.subCategoryId||!cat(t.subCategoryId)))]);h+=`<div class="bg-slate-50 p-2.5 rounded-2xl border border-slate-100"><div class="flex justify-between text-xs font-bold"><span>${esc(m.icon||'')} ${esc(m.name)} <span class="text-[10px] text-slate-400 font-normal">(${tot?(mv/tot*100).toFixed(1):'0.0'}%)</span></span><span>${money(mv)}</span></div>${rows.filter(r=>r[1]>0).map(r=>`<div class="flex justify-between text-xs text-slate-500 pl-5 py-0.5"><span>• ${esc(r[0])}</span><span>${money(r[1])}</span></div>`).join('')}</div>`});
- $('rp-break').innerHTML=h||'<div class="text-center text-xs text-slate-400 py-6">本月尚無支出紀錄</div>';
- const jt=S.tx.filter(t=>t.group==='共同'&&t.type==='expense'&&t.date.startsWith(U.month)),pd=p=>sum(jt.filter(t=>t.payer===p)),un=sum(jt.filter(t=>!P.includes(t.payer))),a=pd(P[0]),b=pd(P[1]),share=(a+b)/2,diff=(a-b)/2;
- $('settle').innerHTML=`<div class="flex justify-between text-slate-300"><span>${P[0]} 已付</span><b class="text-white">${money(a)}</b></div><div class="flex justify-between text-slate-300"><span>${P[1]} 已付</span><b class="text-white">${money(b)}</b></div><div class="flex justify-between text-slate-300"><span>每人應負擔</span><b class="text-amber-300">${money(share)}</b></div><div class="pt-2 border-t border-slate-700 text-[12px]">${Math.abs(diff)<.005?'✅ 已平帳，無需轉帳':`👉 <b class="text-amber-300">${diff>0?P[1]:P[0]}</b> 需轉 <b class="text-amber-300">${money(Math.abs(diff))}</b> 畀 ${diff>0?P[0]:P[1]}`}</div>${un>0?`<div class="text-[11px] text-slate-500">另有 ${money(un)} 未指定付款人，未計入結算</div>`:''}`;
+ $('rp-break').innerHTML=(unallocated?'<div class="text-xs text-amber-800 bg-amber-50 rounded-xl p-3">本月有 '+unallocated+' 筆共同支出未設定有效分攤，暫未計入個人負擔。請先到記錄補充分攤資料。</div>':'')+(h||'<div class="text-center text-xs text-slate-400 py-6">本月尚無支出紀錄</div>');
+ const st=currentSettlement(),{opening,period,closing}=monthSettlement(S,U.month);
+ const line=(label,value)=>'<div class="flex justify-between gap-2 text-slate-300"><span>'+label+'</span><b class="text-white text-right">'+value+'</b></div>';
+ $('settle').innerHTML='<div class="font-bold text-amber-300">'+esc(U.month)+' 月結 Summary</div>'+line('上月累積欠款',settlementLabel(opening))+line('本月共同支出',money(period.joint/100))+(period.personalAdvance?line('本月個人代付',money(period.personalAdvance/100)):'')+P.map(role=>'<div class="border-t border-slate-700 pt-2">'+line(role+' 已付（納入結算）',money(period.paid[role]/100))+line(role+' 應負擔（納入結算）',money(period.shares[role]/100))+'</div>').join('')+line('本月已記錄還款',money(period.repaid/100))+'<div class="border-t border-slate-700 pt-2">'+line('截至本月底',settlementLabel(closing))+'</div><div class="border-t border-slate-700 pt-2 font-bold text-amber-300">目前累積欠款（截至今日）：'+esc(settlementLabel(st))+'</div><p class="text-[11px] text-slate-400">包括共同及個人代付；欠款跨月承接，還款不計新支出。</p>'+(period.legacy?'<p class="text-[11px] text-amber-300">另有 '+money(period.legacy/100)+' 舊共同開支未設定分攤，未納入結算。</p>':'');
+ $('repay-full').disabled=!st.debtor;
+ if(!$('repay-date').value)$('repay-date').value=ld();
+ $('repay-from').value=st.debtor||'Mr Meow';$('repay-to').value=st.creditor||'Mrs Meow';
+ $('repay-list').innerHTML=S.repayments.slice().sort((a,b)=>b.date.localeCompare(a.date)).map(r=>`<div class="flex justify-between gap-2 bg-slate-800 rounded-xl p-2"><span class="min-w-0">${esc(r.date)} · ${esc(r.from)} → ${esc(r.to)}${r.note?' · '+esc(r.note):''}</span><span class="shrink-0 font-bold">${money(r.amount)} <button type="button" onclick="deleteRepayment('${esc(r.id)}')" class="ml-1 text-amber-300" aria-label="刪除還款紀錄">✕</button></span></div>`).join('')||'<div class="text-slate-400">暫無還款紀錄</div>';
+}
+
+function dateOnly(s){const d=new Date(s+'T12:00:00');return Number.isNaN(d.getTime())?null:d}
+function dateStr(d){return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate())}
+function nextOccurrence(date,frequency,anchorDay=null,anchorMonth=null){
+ const d=dateOnly(date);if(!d)throw new Error('週期日期無效');
+ if(frequency==='weekly'){d.setDate(d.getDate()+7);return dateStr(d)}
+ if(frequency==='monthly'||frequency==='yearly'){
+  const day=Number.isInteger(anchorDay)?anchorDay:d.getDate(),month=Number.isInteger(anchorMonth)?anchorMonth:d.getMonth(),year=d.getFullYear();
+  if(frequency==='monthly'){d.setDate(1);d.setMonth(d.getMonth()+1);d.setDate(Math.min(day,new Date(d.getFullYear(),d.getMonth()+1,0).getDate()));}
+  else{d.setDate(1);d.setFullYear(year+1);d.setMonth(month);d.setDate(Math.min(day,new Date(d.getFullYear(),month+1,0).getDate()));}
+  return dateStr(d)
+ }
+ throw new Error('不支援嘅週期');
+}
+function materializeDueRecurring(today=ld()){
+ let created=0;
+ S.recurring.forEach(r=>{
+  if(r.paused)return;
+  let guard=0;
+  while(r.nextDue<=today&&(!r.endDate||r.nextDue<=r.endDate)&&guard++<500){
+   if(!S.planned.some(p=>p.recurringId===r.id&&p.dueDate===r.nextDue)){
+    S.planned.push({id:uid(),recurringId:r.id,dueDate:r.nextDue,type:r.type,group:r.group,payer:r.payer||null,amount:r.amount,shares:r.shares?{...r.shares}:null,categoryId:r.categoryId,subCategoryId:null,note:r.note||'',status:'planned'});
+    created++;
+   }
+   r.nextDue=nextOccurrence(r.nextDue,r.frequency,r.anchorDay,r.anchorMonth);
+  }
+  if(guard>=500)console.warn('週期交易追趕上限已到：',r.id);
+ });
+ return created;
+}
+// Keep existing planned history even when a series is removed; commit recurrence changes atomically.
+function persistRecurringChange(change=()=>{}){
+ const oldRecurring=S.recurring,oldPlanned=S.planned;
+ S.recurring=oldRecurring.map(r=>({...r}));S.planned=oldPlanned.slice();
+ try{
+  change();materializeDueRecurring();
+  if(JSON.stringify(S.recurring)===JSON.stringify(oldRecurring)&&JSON.stringify(S.planned)===JSON.stringify(oldPlanned)){S.recurring=oldRecurring;S.planned=oldPlanned;return true}
+  if(save())return true;
+ }catch(e){toast('週期交易處理失敗：'+e.message,true)}
+ S.recurring=oldRecurring;S.planned=oldPlanned;return false;
+}
+function renderRecurring(){
+ persistRecurringChange();
+ const freq={weekly:'每週',monthly:'每月',yearly:'每年'};
+ $('recurring-list').innerHTML=S.recurring.map(r=>`<div class="rounded-xl border border-slate-200 p-2 text-xs flex items-start justify-between gap-2"><div><b>${esc(r.note||cat(r.categoryId)?.name||'週期交易')}</b><div class="text-slate-500 mt-1">${freq[r.frequency]} · ${money(r.amount)} · 下次 ${esc(r.nextDue)}${r.endDate?' · 截止 '+esc(r.endDate):''}${r.paused?' · 已暫停':''}</div></div><div class="flex gap-1 shrink-0"><button type="button" class="underline" onclick="toggleRecurring('${esc(r.id)}')">${r.paused?'繼續':'暫停'}</button><button type="button" class="text-red-600 underline" onclick="removeRecurring('${esc(r.id)}')">刪除</button></div></div>`).join('')||'<div class="text-xs text-slate-400">尚未設定週期交易</div>';
+ const catName=id=>cat(id)?.name||'已封存分類';
+ $('planned-list').innerHTML=S.planned.filter(p=>p.status==='planned').sort((a,b)=>a.dueDate.localeCompare(b.dueDate)).map(p=>`<div class="rounded-xl bg-amber-50 border border-amber-100 p-2 text-xs flex items-start justify-between gap-2"><div><b>${esc(p.note||catName(p.categoryId))}</b><div class="text-slate-600 mt-1">${esc(p.dueDate)} · ${esc(p.group)} · ${money(p.amount)} · ${esc(catName(p.categoryId))}</div>${p.type==='expense'?'<label class="block mt-1">付款來源<select data-planned-pot="'+esc(p.id)+'" class="w-full border rounded-lg bg-white p-1 text-xs"></select></label>':''}</div><button type="button" class="shrink-0 bg-brand-600 text-white rounded-lg px-2 py-1" onclick="postPlanned('${esc(p.id)}')">確認入帳</button></div>`).join('')||'<div class="text-xs text-slate-400">目前沒有待確認交易</div>';
+ renderPlannedPaymentPickers();
+}
+function addRecurring(){
+ const type=prompt('交易類型：輸入 expense（支出）或 income（收入）','expense');if(type===null)return;
+ if(!['expense','income'].includes(type))return toast('請輸入 expense 或 income',true);
+ const candidates=S.cats.filter(c=>c.type===type&&!c.parentId&&!c.archived);
+ if(!candidates.length)return toast('請先建立有效主分類',true);
+ const catOptions=candidates.map((c,i)=>i+1+'. '+c.name).join('\n');
+ const pick=Number(prompt('選擇主分類編號：\n'+catOptions,'1'));
+ if(!Number.isInteger(pick)||pick<1||pick>candidates.length)return;
+ const category=candidates[pick-1],amount=Number(prompt('每次金額：','0'));if(!Number.isFinite(amount)||amount<=0)return toast('金額必須大於 0',true);
+ const frequency=prompt('重複頻率：weekly（每週）、monthly（每月）、yearly（每年）','monthly');if(!['weekly','monthly','yearly'].includes(frequency))return toast('週期格式不正確',true);
+ const startDate=prompt('開始日期（YYYY-MM-DD）',ld());if(!startDate||!dateOnly(startDate)||dateStr(dateOnly(startDate))!==startDate)return toast('開始日期格式不正確',true);
+ const endInput=prompt('結束日期（YYYY-MM-DD；留空代表無限期）','');if(endInput!==null&&endInput!==''&&(!dateOnly(endInput)||dateStr(dateOnly(endInput))!==endInput||endInput<startDate))return toast('結束日期無效或早於開始日期',true);
+ const group=type==='expense'?(prompt('歸屬：共同 / Mrs Meow / Mr Meow','共同')):'Mrs Meow';if(!G.includes(group))return toast('歸屬不正確',true);
+ let payer=null;if(type==='expense'){payer=prompt('實際付款人：Mrs Meow 或 Mr Meow','Mrs Meow');if(!P.includes(payer))return toast('付款人不正確',true)}
+ const note=prompt('備註（可留空）',category.name)||category.name;
+ const series={id:uid(),type,group,payer,amount:Math.round(amount*100)/100,categoryId:category.id,note,frequency,startDate,nextDue:startDate,anchorDay:dateOnly(startDate).getDate(),anchorMonth:dateOnly(startDate).getMonth(),endDate:endInput||null,paused:false};
+ if(persistRecurringChange(()=>S.recurring.push(series))){toast('週期交易已建立');renderSettings()}
+}
+function toggleRecurring(id){if(!S.recurring.some(x=>x.id===id))return;if(persistRecurringChange(()=>{const r=S.recurring.find(x=>x.id===id);r.paused=!r.paused}))renderSettings()}
+function removeRecurring(id){if(!S.recurring.some(x=>x.id===id))return;if(!confirm('刪除週期設定？已建立嘅待確認項目會保留。'))return;if(persistRecurringChange(()=>{S.recurring=S.recurring.filter(x=>x.id!==id)}))renderSettings()}
+async function postPlanned(id){
+ const p=S.planned.find(x=>x.id===id&&x.status==='planned');if(!p)return toast('呢筆待確認交易已處理',true);
+ if(!cat(p.categoryId)||cat(p.categoryId).archived)return toast('原分類已封存，請先還原分類再入帳',true);
+ if(S.tx.some(t=>t.recurringId===p.recurringId&&t.recurringDueDate===p.dueDate))return toast('已經入帳，避免重複記錄',true);
+ const tx={id:uid(),type:p.type,group:p.group,payer:p.type==='expense'?p.payer:null,amount:p.amount,categoryId:p.categoryId,subCategoryId:null,date:p.dueDate,note:p.note,recurringId:p.recurringId,recurringDueDate:p.dueDate};
+ if(p.type==='expense'){if(p.group==='共同'){const cents=Math.round(p.amount*100),a=Math.round(Number(p.shares?.['Mrs Meow'])*100),b=Math.round(Number(p.shares?.['Mr Meow'])*100);tx.shares=Number.isFinite(a)&&Number.isFinite(b)&&a>=0&&b>=0&&a+b===cents?{'Mrs Meow':a/100,'Mr Meow':b/100}:{'Mrs Meow':Math.floor(cents/2)/100,'Mr Meow':(cents-Math.floor(cents/2))/100};}else tx.shares={ 'Mrs Meow':p.group==='Mrs Meow'?p.amount:0,'Mr Meow':p.group==='Mr Meow'?p.amount:0};}
+ if(paymentBusy||U.saving)return;
+ if(tx.type==='expense'&&tx.group==='共同')tx.autoSharePot=true;
+ lastPaymentReceipt='';let choice;try{choice=paymentChoice(tx,null,U.plannedPotChoices[id]??null);if(choice.offlineManual)delete tx.autoSharePot}catch(e){return toast(e.message,true)}
+ U.saving=true;
+ if(choice.action==='private'){
+  const outcome=await startPaymentIntent({before:null,after:tx,source:choice.source,shareRole:choice.shareRole,recurring:null,plannedId:id});
+  if(outcome!=='done'){U.saving=false;if(outcome==='pending')renderSettings();return}
+ }else{
+  S.tx.push(tx);p.status='posted';
+  if(!save()){S.tx=S.tx.filter(t=>t.id!==tx.id);p.status='planned';U.saving=false;return}
+ }
+ delete U.plannedPotChoices[id];U.saving=false;toast('已確認入帳'+(choice.action==='private'&&lastPaymentReceipt?' · '+lastPaymentReceipt:''));if(navigator.vibrate)navigator.vibrate(12);renderSettings()
+}
+
+const POT_ICONS=['🐷','✈️','🏠','🧾','🚗','🎁','🛟','🎓','💰','🩺'];
+function validatePots(p){
+ const money=n=>Number.isSafeInteger(n),month=m=>typeof m==='string'&&/^\d{4}-(0[1-9]|1[0-2])$/.test(m);
+ if(!p||typeof p!=='object'||(p.target!==undefined&&p.target!==null&&(!money(p.target)||p.target<=0))||(p.bank!==null&&(!money(p.bank)||p.bank<0))||!Array.isArray(p.items)||!p.months||typeof p.months!=='object'||Array.isArray(p.months))throw Error('存錢筒資料無效');
+ const names=new Set(),historyKeys=new Set(Object.keys(p.months));
+ for(const x of p.items){
+  if(!x||typeof x.name!=='string'||!x.name.trim()||names.has(x.name)||!money(x.balance)||(x.balance<0&&x.name!=='HSBC Insurance Saving')||!money(x.monthly)||x.monthly<0||!money(x.debt)||x.debt<0)throw Error('存錢筒結餘或設定無效');
+  if(x.icon!==undefined&&!POT_ICONS.includes(x.icon))throw Error('存錢筒圖示無效');
+  // A new pot records exactly which allocation months already existed at creation.
+  // Those historical allocations remain immutable and need not include this pot.
+  if(x.priorMonths!==undefined&&(!Array.isArray(x.priorMonths)||x.priorMonths.some((m,i,a)=>!month(m)||!historyKeys.has(m)||a.indexOf(m)!==i)))throw Error('存錢筒新增前月份紀錄無效');
+  names.add(x.name);
+ }
+ // An optional one-month draft does not change the recurring plan or history.
+ if(p.monthPlan!==undefined&&p.monthPlan!==null){
+  const d=p.monthPlan,seen=new Set();
+  if(!d||!month(d.month)||(d.target!==null&&(!money(d.target)||d.target<=0))||!Array.isArray(d.allocations)||d.allocations.length!==names.size||d.allocations.some(a=>{if(!a||!names.has(a.name)||seen.has(a.name)||!money(a.amount)||a.amount<0)return true;seen.add(a.name);return false}))throw Error('本月個別分配設定無效');
+ }
+ if(!Array.isArray(p.advances)){p.advances=[];for(const x of p.items)if(x.debt>0)p.advances.push({id:'legacy:'+x.name,name:x.name,txId:null,original:x.debt,outstanding:x.debt})}
+ if(p.reversedPayments===undefined)p.reversedPayments=[];
+ if(!Array.isArray(p.reversedPayments)||p.reversedPayments.some((id,i,a)=>typeof id!=='string'||!id||a.indexOf(id)!==i))throw Error('交易回補紀錄無效');
+ const advanceIds=new Set(),debtByName=Object.create(null),repaidByAdvance=Object.create(null);
+ for(const a of p.advances){
+  if(!a||typeof a.id!=='string'||!a.id||advanceIds.has(a.id)||!names.has(a.name)||!(a.txId===null||typeof a.txId==='string')||!money(a.original)||a.original<=0||!money(a.outstanding)||a.outstanding<0||a.outstanding>a.original||(a.reversed!==undefined&&typeof a.reversed!=='boolean')||(a.reversed&&a.outstanding!==0))throw Error('後備金墊支明細無效');
+  advanceIds.add(a.id);debtByName[a.name]=(debtByName[a.name]||0)+a.outstanding;repaidByAdvance[a.id]=0;
+ }
+ for(const x of p.items)if((debtByName[x.name]||0)!==x.debt)throw Error('存錢筒欠款與逐筆墊支明細不一致：'+x.name);
+ for(const [m,a] of Object.entries(p.months)){
+  const expectedNames=new Set(p.items.filter(x=>!x.priorMonths?.includes(m)).map(x=>x.name)),allocationNames=new Set();
+  if(!month(m)||!a||!money(a.total)||a.total<=0||!Array.isArray(a.allocations)||a.allocations.length!==expectedNames.size||a.allocations.some(x=>{
+   if(!x||typeof x.name!=='string'||!expectedNames.has(x.name)||allocationNames.has(x.name)||!money(x.amount)||x.amount<0||!money(x.repaid)||x.repaid<0||x.repaid>x.amount)return true;
+   allocationNames.add(x.name);
+   if(x.repayments!==undefined){
+    if(!Array.isArray(x.repayments)||x.repayments.some(r=>{
+     if(!r||typeof r.advanceId!=='string'||!advanceIds.has(r.advanceId)||!money(r.amount)||r.amount<=0)return true;
+     const advance=p.advances.find(v=>v.id===r.advanceId);if(advance.name!==x.name)return true;
+     repaidByAdvance[r.advanceId]+=r.amount;return !Number.isSafeInteger(repaidByAdvance[r.advanceId])||repaidByAdvance[r.advanceId]>advance.original;
+    }))return true;
+    if(x.repayments.reduce((n,r)=>n+r.amount,0)!==x.repaid)return true;
+   }
+   return false;
+  })||allocationNames.size!==expectedNames.size||a.allocations.reduce((n,x)=>n+x.amount,0)!==a.total)throw Error('每月分配紀錄無效');
+ }
+ for(const a of p.advances)if(!a.reversed&&repaidByAdvance[a.id]!==a.original-a.outstanding)throw Error('逐筆墊支還款歷史與未償餘額不一致：'+a.id);
+ return p;
+}
+function potMonthDue(p,date){if(typeof date!=='string'||!/^[0-9]{4}-(0[1-9]|1[0-2])-([0-2][0-9]|3[01])$/.test(date))return false;const d=new Date(date+'T00:00:00Z');if(!Number.isFinite(d.getTime())||d.toISOString().slice(0,10)!==date)return false;return !p.months[date.slice(0,7)]}
+function potModel(state){if(!state.pots)state.pots={bank:null,items:[{name:'Spending Pool',balance:0,monthly:0,debt:0},{name:'HSBC Insurance Saving',balance:0,monthly:0,debt:0},{name:'Student Loan',balance:0,monthly:0,debt:0}],months:{},advances:[]};return state.pots}
+function cents(v){if(String(v).trim()==='')throw Error('請輸入金額');const n=Number(v);if(!Number.isFinite(n)||!Number.isSafeInteger(Math.round(n*100)))throw Error('金額無效');return Math.round(n*100)}
+function reserve(p){return p.bank===null?null:p.bank-p.items.reduce((a,x)=>a+x.balance,0)}
+function monthPotPlan(p,month){
+ const d=p.monthPlan;
+ if(d&&d.month===month&&!p.months[month])return {target:d.target,allocations:d.allocations,override:true};
+ return {target:p.target===undefined?6400000:p.target,allocations:p.items.map(x=>({name:x.name,amount:x.monthly})),override:false};
+}
+function setMonthPotPlan(p,month,action,index,value){
+ validatePots(p);
+ if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)||p.months[month])throw Error('已分配月份不能修改');
+ const next=JSON.parse(JSON.stringify(p));
+ if(action==='start'){
+  if(next.monthPlan?.month!==month)next.monthPlan={month,target:next.target===undefined?6400000:next.target,allocations:next.items.map(x=>({name:x.name,amount:x.monthly}))};
+ }else if(action==='cancel'){
+  if(next.monthPlan?.month===month)delete next.monthPlan;
+ }else{
+  if(next.monthPlan?.month!==month)throw Error('請先啟用本月個別設定');
+  if(!Number.isSafeInteger(value)||value<0)throw Error('金額無效');
+  if(action==='target'){if(value<=0)throw Error('每月總額必須大於零');next.monthPlan.target=value}
+  else if(action==='amount'){const x=next.items[index],a=x&&next.monthPlan.allocations.find(a=>a.name===x.name);if(!a)throw Error('存錢筒不存在');a.amount=value}
+  else throw Error('欄位無效');
+ }
+ return validatePots(next);
+}
+function createCustomPot(p,name,icon,balance,monthly){
+ const next=JSON.parse(JSON.stringify(p));validatePots(next);
+ name=String(name??'').trim().normalize('NFC');
+ const key=name.toLowerCase();
+ if(!name||Array.from(name).length>40||/[\u0000-\u001f\u007f]/.test(name))throw Error('請輸入 1 至 40 字的存錢筒名稱');
+ if(key==='hsbc cash pool'||next.items.some(x=>x.name.trim().normalize('NFC').toLowerCase()===key))throw Error('存錢筒名稱已存在或屬後備金保留名稱');
+ if(!POT_ICONS.includes(icon))throw Error('請選擇圖示');
+ if(!Number.isSafeInteger(balance)||balance<0||!Number.isSafeInteger(monthly)||monthly<0)throw Error('結餘或每月分配金額無效');
+ if(balance>0&&(next.bank===null||reserve(next)<balance))throw Error('請先設定銀行結餘，並確保後備金足夠分配初始結餘');
+ next.items.push({name,icon,balance,monthly,debt:0,priorMonths:Object.keys(next.months).sort()});
+ if(next.monthPlan)next.monthPlan.allocations.push({name,amount:0});
+ return validatePots(next);
+}
+function potSpend(p,index,amount,reference,transactionId=reference||null){validatePots(p);if(p.bank===null||!Number.isSafeInteger(amount)||amount<=0||amount>p.bank)throw Error('金額或銀行結餘無效');const next=JSON.parse(JSON.stringify(p)),x=next.items[index];if(!x)throw Error('存錢筒不存在');if(x.name==='HSBC Insurance Saving')x.balance-=amount;else{const own=Math.min(Math.max(x.balance,0),amount),advance=amount-own;if(advance>Math.max(0,reserve(next)))throw Error('後備金不足');x.balance-=own;x.debt+=advance;if(advance>0){const id=reference||('manual:'+uid());if(next.advances.some(a=>a.id===id))throw Error('墊支識別碼重複');next.advances.push({id,name:x.name,txId:transactionId,original:advance,outstanding:advance})}}next.bank-=amount;validatePots(next);return next}
+function allocatePots(p,month){
+ validatePots(p);
+ if(p.bank===null)throw Error('請先設定銀行結餘');
+ if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(month))throw Error('月份無效');
+ if(p.months[month])throw Error('本月已分配');
+ const plan=monthPotPlan(p,month),target=plan.target,amountByName=new Map(plan.allocations.map(a=>[a.name,a.amount]));
+ if(!Number.isSafeInteger(target)||target<=0)throw Error('請先設定個人每月分配總額');
+ if(p.items.some(x=>!Number.isSafeInteger(amountByName.get(x.name))||amountByName.get(x.name)<0||!Number.isSafeInteger(x.debt)||x.debt<0)||plan.allocations.reduce((a,x)=>a+x.amount,0)!==target)throw Error('分配合計必須等於個人每月總額');
+ const required=p.items.reduce((a,x)=>{const n=amountByName.get(x.name);return a+n-Math.min(n,x.debt)},0);
+ if(reserve(p)<required)throw Error('後備金不足，請先核對銀行結餘');
+ const next=JSON.parse(JSON.stringify(p)),allocations=[];
+ for(const x of next.items){
+  const amount=amountByName.get(x.name);let repay=Math.min(amount,x.debt),remaining=repay;const repaymentRefs=[];
+  for(const a of next.advances){if(a.name!==x.name||remaining<=0)continue;const paid=Math.min(a.outstanding,remaining);if(paid>0){a.outstanding-=paid;remaining-=paid;repaymentRefs.push({advanceId:a.id,amount:paid})}}
+  if(remaining!==0)throw Error('墊支明細不足以核對還款');
+  x.debt-=repay;x.balance+=amount-repay;allocations.push({name:x.name,amount,repaid:repay,repayments:repaymentRefs});
+ }
+ next.months[month]={total:target,allocations};
+ if(next.monthPlan?.month===month)delete next.monthPlan;
+ validatePots(next);return next;
+}
+function linkPotExpense(p,tx,index){
+ if(!tx||typeof tx.id!=='string'||!tx.id||tx.type!=='expense')throw Error('只可連結有效支出');
+ if(tx.potPayment)throw Error('此交易已扣存錢筒，不可重複扣款');
+ const amount=Math.round(Number(tx.amount)*100);
+ const clean=JSON.parse(JSON.stringify(p));clean.reversedPayments=(clean.reversedPayments||[]).filter(id=>id!==tx.id);p=clean;
+ let advanceId=tx.id,suffix=1;
+ while(p.advances.some(a=>a.id===advanceId))advanceId=tx.id+':relink:'+suffix++;
+ const next=potSpend(p,index,amount,advanceId,tx.id);
+ const before=p.items[index],after=next.items[index],advance=after.debt-before.debt;
+ return {pots:next,tx:{...tx,potPayment:{name:before.name,amount,own:before.balance-after.balance,advance,advanceId:advance>0?advanceId:null}}};
+}
+function reversePotExpense(p,tx){validatePots(p);const q=tx.potPayment;if(!q||!Number.isSafeInteger(q.amount)||q.amount<=0||q.amount!==Math.round(Number(tx.amount)*100)||!Number.isSafeInteger(q.own)||!Number.isSafeInteger(q.advance)||q.own<0||q.advance<0||q.own+q.advance!==q.amount)throw Error('舊扣款缺少回補資料，請先核對');const next=JSON.parse(JSON.stringify(p)),x=next.items.find(x=>x.name===q.name);if(!Array.isArray(next.reversedPayments))next.reversedPayments=[];if(next.reversedPayments.includes(tx.id))throw Error('此交易已回補，不可重複操作');if(!x||next.bank===null)throw Error('存錢筒或銀行結餘無效');if(q.advance>0){const id=q.advanceId||tx.id,legacyPrefix=tx.id+':relink:',legacyRelink=q.advanceId===id&&id.startsWith(legacyPrefix)&&/^[1-9]\d*$/.test(id.slice(legacyPrefix.length)),index=next.advances.findIndex(a=>a.id===id&&a.name===q.name&&(a.txId===tx.id||(legacyRelink&&a.txId===id)));if(index<0)throw Error('此舊墊支沒有逐筆還款紀錄，為免錯誤回補，請先人工核對');const a=next.advances[index];if(a.reversed)throw Error('此墊支已回補，不可重複操作');if(a.original!==q.advance||a.outstanding>x.debt)throw Error('墊支明細與欠款不一致，停止回補');const repaid=a.original-a.outstanding;a.txId=tx.id;x.debt-=a.outstanding;x.balance+=q.own+repaid;a.outstanding=0;a.reversed=true}else{x.balance+=q.own}next.bank+=q.amount;next.reversedPayments.push(tx.id);validatePots(next);return next}
+function revisePotExpense(p,previous,tx){
+ if(tx.id!==previous.id||tx.type!=='expense')throw Error('已連結交易必須保留原支出身份');
+ const q=previous.potPayment;
+ if(!q)throw Error('缺少扣款資料');
+ const amount=Math.round(Number(tx.amount)*100);
+ if(!Number.isSafeInteger(amount)||amount<=0)throw Error('金額無效');
+ if(amount===Math.round(Number(previous.amount)*100))return {pots:p,tx:{...tx,potPayment:{...q}}};
+ const restored=reversePotExpense(p,previous);
+ const index=restored.items.findIndex(x=>x.name===q.name);
+ return linkPotExpense(restored,{...tx,potPayment:undefined},index);
+}
+
+// Private pots use authenticated user UUIDs, never the local display role or shared app_state.
+// No private data is written to localStorage, shared backups, or shared Realtime channels.
+const clonePrivate=x=>JSON.parse(JSON.stringify(x));
+function canonicalPrivate(x){if(Array.isArray(x))return '['+x.map(canonicalPrivate).join(',')+']';if(x&&typeof x==='object')return '{'+Object.keys(x).sort().map(k=>JSON.stringify(k)+':'+canonicalPrivate(x[k])).join(',')+'}';return JSON.stringify(x)}
+function privateDefaults(){return {version:1,autoSkipped:[],pots:{target:null,bank:null,items:[],months:{},advances:[],reversedPayments:[]},links:[]}}
+function normalizePrivateState(state){
+ if(!state||![1,2].includes(state.version)||!Array.isArray(state.links)||!state.pots)throw Error('私人資料格式不正確');
+ validatePots(state.pots);
+ if(state.autoRole!==undefined&&!P.includes(state.autoRole))throw Error('私人分攤身份設定無效');
+ if(state.autoSkipped===undefined)state.autoSkipped=[];
+ if(!Array.isArray(state.autoSkipped))throw Error('私人分攤略過紀錄無效');
+ const skippedKeys=new Set();
+ for(const x of state.autoSkipped){const k=JSON.stringify([x?.book,x?.txId]);if(!x||typeof x.book!=='string'||!x.book||typeof x.txId!=='string'||!x.txId||skippedKeys.has(k))throw Error('私人分攤略過紀錄無效');skippedKeys.add(k)}
+ if(!Object.prototype.hasOwnProperty.call(state.pots,'target'))state.pots.target=6400000;
+ if(state.pendingPayment!==undefined&&state.pendingPayment!==null){validatePaymentIntent(state.pendingPayment,state.pots);if(state.pendingPayment.shareRole!==undefined&&state.version!==2)throw Error('付款版本不一致')}
+ const keys=new Set(),ids=new Set();
+ for(const l of state.links){
+  const t=l?.entry,q=t?.potPayment,k=l&&JSON.stringify([l.book,l.txId]);
+  if(!l||typeof l.book!=='string'||!l.book||typeof l.txId!=='string'||!l.txId||keys.has(k)||!t||typeof t.id!=='string'||!t.id||ids.has(t.id)||t.type!=='expense'||!Number.isFinite(t.amount)||t.amount<0||(t.amount===0&&(state.version!==2||!P.includes(l.shareRole)))||(l.shareRole!==undefined&&(state.version!==2||!P.includes(l.shareRole)))||!q||!state.pots.items.some(x=>x.name===q.name)||!Number.isSafeInteger(q.amount)||q.amount!==Math.round(t.amount*100)||!Number.isSafeInteger(q.own)||q.own<0||!Number.isSafeInteger(q.advance)||q.advance<0||q.own+q.advance!==q.amount||state.pots.reversedPayments.includes(t.id))throw Error('私人支出連結資料不一致');
+  if(q.advance>0&&!state.pots.advances.some(a=>a.id===(q.advanceId||t.id)&&a.name===q.name&&a.txId===t.id&&a.original===q.advance&&!a.reversed))throw Error('私人墊支連結不一致');
+  keys.add(k);ids.add(t.id);
+ }
+ return state;
+}
+function clearPrivateContext(){
+ privateEpoch++;privateRefreshAt=0;privateReconcileCheckpoint=null;closeAmountKeypad();privateState=null;privateOwner=null;privateRevision=0;privateBusy=false;privateError='';privateIssues=[];privateAutoPending=[];paymentNotice='';lastPaymentReceipt='';U.potChoice=null;U.plannedPotChoices=Object.create(null);
+ $('payment-pending-banner')?.classList.add('hidden');
+ const el=$('pot-panel');if(el)el.innerHTML='';
+}
+function privateScope(){return cloudClient&&cloudUser&&householdId&&validCloudRevision(cloudRevision)&&!legacyPrivateHold?{client:cloudClient,user:cloudUser.id,book:householdId,epoch:privateEpoch}:null}
+function privateScopeMatches(s){return !!s&&s.epoch===privateEpoch&&s.client===cloudClient&&s.user===cloudUser?.id&&s.book===householdId}
+function sharedConfirmed(){return !!householdId&&!cloudLocalDirty&&!cloudBusy&&!cloudConflict&&validCloudRevision(cloudRevision)!==null&&navigator.onLine}
+function privateLinksForBook(state,book){return state.links.filter(x=>x.book===book)}
+// New links capture the selected role privately; old full-amount links retain
+// their basis until explicitly edited by their owner. All values are cents.
+function privateDebitCents(tx,role){
+ const total=Math.round(Number(tx.amount)*100);
+ if(!Number.isSafeInteger(total)||total<=0)throw Error('支出金額無效');
+ if(role===undefined)return total;
+ if(tx.group!=='共同')return tx.autoSharePot===true?(tx.group===role?total:0):total;
+ if(!P.includes(role))throw Error('請先確認個人身份');
+ if(tx.shares===undefined||tx.shares===null){const a=Math.floor(total/2);return role==='Mrs Meow'?a:total-a}
+ const a=Math.round(Number(tx.shares['Mrs Meow'])*100),b=Math.round(Number(tx.shares['Mr Meow'])*100);
+ if(!Number.isSafeInteger(a)||!Number.isSafeInteger(b)||a<0||b<0||a+b!==total)throw Error('分攤金額無效');
+ return role==='Mrs Meow'?a:b;
+}
+function createPrivateDebit(p,entry,index,cents){
+ if(cents===0){
+  // A zero link remembers the source but has no movement or advance. A later
+  // share edit can increase it without having to manually relink.
+  const next=clonePrivate(p);next.reversedPayments=next.reversedPayments.filter(id=>id!==entry.id);
+  return {pots:next,tx:{...entry,amount:0,potPayment:{name:next.items[index].name,amount:0,own:0,advance:0,advanceId:null}}}
+ }
+ return linkPotExpense(p,{...entry,amount:cents/100,potPayment:undefined},index);
+}
+function updatePrivateDebit(state,link,cents){
+ const previous=link.entry,old=previous.potPayment.amount;
+ if(old===cents)return;
+ const index=state.pots.items.findIndex(x=>x.name===previous.potPayment.name);
+ if(index<0)throw Error('付款來源不存在');
+ let result;
+ if(old>0&&cents>0)result=revisePotExpense(state.pots,previous,{id:previous.id,type:'expense',amount:cents/100});
+ else{
+  const restored=old>0?reversePotExpense(state.pots,previous):state.pots;
+  result=createPrivateDebit(restored,{id:previous.id,type:'expense'},index,cents);
+ }
+ state.pots=result.pots;link.entry=result.tx;
+}
+function addPrivateLink(state,book,tx,index,shareRole){
+ const next=normalizePrivateState(clonePrivate(state));
+ if(!book||!tx||tx.type!=='expense'||!next.pots.items[index]||next.links.some(x=>x.book===book&&x.txId===tx.id))throw Error('無效或已連結的支出');
+ if(shareRole!==undefined){if(!P.includes(shareRole))throw Error('個人身份無效');next.version=2;if(tx.autoSharePot===true){if(next.autoRole&&next.autoRole!==shareRole)throw Error('私人分攤身份與已有設定不同');next.autoRole=shareRole}}
+ const entry={id:book+':'+tx.id,type:'expense'};
+ const r=createPrivateDebit(next.pots,entry,index,privateDebitCents(tx,shareRole));
+ next.autoSkipped=next.autoSkipped.filter(x=>x.book!==book||x.txId!==tx.id);next.pots=r.pots;next.links.push({book,txId:tx.id,entry:r.tx,...(shareRole===undefined?{}:{shareRole})});return normalizePrivateState(next);
+}
+function unlinkPrivate(state,book,id){
+ const next=normalizePrivateState(clonePrivate(state)),l=next.links.find(x=>x.book===book&&x.txId===id);
+ if(!l)throw Error('找不到私人支出連結');
+ if(l.entry.potPayment.amount>0)next.pots=reversePotExpense(next.pots,l.entry);
+ next.links=next.links.filter(x=>x!==l);return normalizePrivateState(next);
+}
+// Reconcile only the authenticated owner's existing links. Other accounts
+// never receive the private role, source, balances, or linkage errors.
+function confirmedLocalRole(){try{const role=localStorage.getItem(roleKey());return P.includes(role)?role:null}catch(e){return null}}
+function skipAutoShare(state,book,txId){
+ if(!state.autoSkipped.some(x=>x.book===book&&x.txId===txId))state.autoSkipped.push({book,txId});
+ return state;
+}
+function reconcilePrivateState(state,book,txs,role=confirmedLocalRole(),allowAuto=true){
+ let next=normalizePrivateState(clonePrivate(state));const issues=[],pending=[],byId=new Map(txs.map(t=>[t.id,t]));
+ for(const l of privateLinksForBook(next,book).slice()){
+  const tx=byId.get(l.txId);
+  try{
+   if(!tx||tx.type!=='expense'){next=unlinkPrivate(next,book,l.txId);continue}
+   const cents=privateDebitCents(tx,l.shareRole);
+   if(cents!==l.entry.potPayment.amount){const current=next.links.find(x=>x.book===book&&x.txId===l.txId);updatePrivateDebit(next,current,cents)}
+  }catch(e){issues.push({book,txId:l.txId,message:'共同交易已更改，但你的存錢筒未能安全調整：'+e.message})}
+ }
+ // Only the current authenticated user's private state is in memory. A shared
+ // marker says the accounting rule, never a private pot name or user's choice.
+ next.autoSkipped=next.autoSkipped.filter(x=>x.book!==book||byId.has(x.txId));
+ const linked=new Set(privateLinksForBook(next,book).map(l=>l.txId)),skipped=new Set(next.autoSkipped.filter(x=>x.book===book).map(x=>x.txId));
+ const candidates=txs.filter(t=>t.type==='expense'&&t.autoSharePot===true&&!linked.has(t.id)&&!skipped.has(t.id)).sort((a,b)=>a.date.localeCompare(b.date)||a.id.localeCompare(b.id));
+ if(allowAuto&&candidates.length){
+  const identity=next.autoRole||role;
+  const mismatch=next.autoRole&&role&&next.autoRole!==role;
+  if(!P.includes(identity)||mismatch){
+   for(const t of candidates)pending.push({book,txId:t.id,message:'請先確認本帳戶身份，再扣除共同分攤。'});
+  }else{
+   next.autoRole=identity;
+   for(const t of candidates){
+    try{
+     const index=next.pots.items.findIndex(x=>x.name==='Spending Pool');
+     if(privateDebitCents(t,identity)===0)continue;
+     if(index<0)throw Error('請先設定 Spending Pool，或選擇其他存錢筒');
+     next=addPrivateLink(next,book,t,index,identity);
+    }catch(e){pending.push({book,txId:t.id,message:e.message||'未能扣款'})}
+   }
+  }
+ }
+ return {state:normalizePrivateState(next),issues,pending};
+}
+// A freshly read household snapshot avoids reversing a link just because this device
+// has not yet received the shared transaction created by another device.
+async function readConfirmedShared(scope){
+ if(!sharedConfirmed()||!privateScopeMatches(scope))return null;
+ const {data,error}=await scope.client.from('app_state').select('state,revision').eq('household_id',scope.book).single();
+ if(error||!data?.state||validCloudRevision(data.revision)===null)throw Error('未能確認共同帳本最新版本');
+ if(!privateScopeMatches(scope)||!sharedConfirmed())return null;
+ const state=normalizeState(clonePrivate(data.state));return {tx:state.tx,state,revision:Number(data.revision)};
+}
+async function readPrivateRow(scope){
+ const {data,error}=await scope.client.from('private_pot_state').select('state,revision').eq('user_id',scope.user).maybeSingle();
+ if(error)throw Error('未能讀取私人資料');
+ if(!privateScopeMatches(scope))throw Error('登入身份已變更');
+ if(!data)return {state:privateDefaults(),revision:0};
+ const revision=validCloudRevision(data.revision);if(revision===null)throw Error('私人資料版本無效');
+ return {state:normalizePrivateState(clonePrivate(data.state)),revision};
+}
+async function writePrivateRow(scope,next,expected){
+ if(!privateScopeMatches(scope))throw Error('登入身份已變更');
+ const payload=normalizePrivateState(clonePrivate(next));
+ let result;
+ try{
+  if(expected===0)result=await scope.client.from('private_pot_state').insert({user_id:scope.user,state:payload,revision:1}).select('revision').single();
+  else result=await scope.client.from('private_pot_state').update({state:payload,revision:expected+1,updated_at:new Date().toISOString()}).eq('user_id',scope.user).eq('revision',expected).select('revision').maybeSingle();
+ }catch(e){result=null}
+ if(!privateScopeMatches(scope))throw Error('登入身份已變更');
+ if(!result?.error&&validCloudRevision(result?.data?.revision)===expected+1)return expected+1;
+ // A lost response can be acknowledged only by reading the exact saved snapshot.
+ const latest=await readPrivateRow(scope);
+ if(latest.revision>expected&&canonicalPrivate(latest.state)===canonicalPrivate(payload))return latest.revision;
+ throw Error('私人資料未能確認儲存，可能有另一部裝置更新。請重新載入後再試；不會覆寫其他版本。');
+}
+// Payment source is a private UI choice, never part of a shared transaction.
+// A single durable, owner-only intent bridges the two independent CAS writes.
+// The shared record is committed first; the pot balance is changed only after
+// its confirmed revision is read (or the RPC acknowledges the exact write).
+const POT_PREFIX='pot:';
+function ownPrivateReady(){return !!(privateState&&privateOwner===cloudUser?.id)}
+function ownPaymentLink(id){return ownPrivateReady()&&privateState.links.find(l=>l.book===householdId&&l.txId===id)||null}
+function effectivePaymentChoice(previous,selected){
+ if(selected!==null&&selected!==undefined)return selected;
+ if(previous){const l=ownPaymentLink(previous.id);return l?POT_PREFIX+l.entry.potPayment.name:'keep'}
+ return ownPrivateReady()&&privateState.pots.items.some(x=>x.name==='Spending Pool')?POT_PREFIX+'Spending Pool':'auto';
+}
+function selectedShareRole(previous){return (previous&&ownPaymentLink(previous.id)?.shareRole)||myRole}
+function confirmBudgetRole(role){
+ if(!P.includes(role))throw Error('個人身份無效');
+ if(ownPrivateReady()&&privateState.autoRole&&privateState.autoRole!==role)throw Error('私人分攤身份與本機設定不同，請到設定選回 '+privateState.autoRole);
+ // Require explicit identity confirmation if there is no saved setting.
+ if(P.includes(localStorage.getItem(roleKey())))return role;
+ if(!confirm('請確認目前登入帳戶的個人分攤身份：'+role+'。如果不正確，請到「設定」選擇身份後再記帳。'))throw Error('請先確認個人分攤身份');
+ localStorage.setItem(roleKey(),role);return role;
+}
+function paymentChoice(tx,previous,selected){
+ if(ownPrivateReady()&&privateState.pendingPayment)throw Error('已有一筆付款待同步，請先完成。');
+ if(tx.type!=='expense')return {action:'shared'};
+ const choice=effectivePaymentChoice(previous,selected);
+ if(choice==='keep'&&previous)return {action:'shared'};
+ if(choice==='none'&&!previous){
+  if(tx.autoSharePot!==true)return {action:'shared'};
+  if(!navigator.onLine){
+   if(!confirm('離線只記帳：這筆共同支出不會自動扣雙方存錢筒，恢復連線後請各自手動連結。確定？'))throw Error('已取消記帳');
+   return {action:'shared',offlineManual:true};
+  }
+ }
+ if(choice==='auto')throw Error('請先設定 Spending Pool，或者選擇其他付款來源／不扣減存錢筒。');
+ if(!ownPrivateReady()||!navigator.onLine||privateBusy||privateError||!sharedConfirmed())throw Error('存錢筒付款須先完成雲端同步。離線可選不扣減存錢筒；編輯可保持原有付款來源。');
+ if(privateState.pendingPayment)throw Error('已有一筆付款待同步，請先完成。');
+ if(choice==='none')return {action:'private',source:null,...(tx.autoSharePot===true?{shareRole:confirmBudgetRole(selectedShareRole(previous))}:{})};
+ if(!choice.startsWith(POT_PREFIX))throw Error('付款來源無效');
+ const name=choice.slice(POT_PREFIX.length);
+ if(!privateState.pots.items.some(x=>x.name===name))throw Error('存錢筒不存在，請重新選擇');
+ if(previous&&!ownPaymentLink(previous.id)&&!confirm('此舊交易尚未連結你的存錢筒。只有確定這是你自己的預算負擔、尚未扣款時才可連結；另一帳戶的付款來源不會顯示。確定？'))throw Error('已取消連結');
+ return {action:'private',source:name,shareRole:confirmBudgetRole(selectedShareRole(previous))};
+}
+function fillPaymentSelect(el,previous,selected){
+ const choice=effectivePaymentChoice(previous,selected),ready=ownPrivateReady(),opts=[];
+ if(previous)opts.push(['keep','保持原有付款來源（不新增扣款）']);
+ if(!previous&&!ready||!previous&&ready&&!privateState.pots.items.some(x=>x.name==='Spending Pool'))opts.push(['auto',ready?'Spending Pool（未設定）':'正在載入 Spending Pool…']);
+ if(ready)for(const x of privateState.pots.items)opts.push([POT_PREFIX+x.name,(x.icon?x.icon+' ':'')+x.name+(x.name==='Spending Pool'?'（預設）':'')]);
+ opts.push(['none','不扣減存錢筒']);
+ if(!opts.some(x=>x[0]===choice))opts.unshift([choice,'原付款來源未確認，請重新選擇']);
+ const signature=JSON.stringify(opts);
+ if(el.dataset.options!==signature){el.innerHTML=opts.map(([v,t])=>'<option value="'+esc(v)+'">'+esc(t)+'</option>').join('');el.dataset.options=signature}
+ el.value=choice;el.disabled=paymentBusy;
+ return choice;
+}
+function renderPaymentPicker(auto=true){
+ const el=$('tx-pot'),box=$('payment-box'),hint=$('tx-pot-hint');if(!el||!box||!hint)return;
+ box.classList.toggle('hidden',U.type!=='expense');if(U.type!=='expense')return;
+ const receipt=$('last-payment-receipt');if(receipt){receipt.textContent=ownPrivateReady()?lastPaymentReceipt:'';receipt.classList.toggle('hidden',!receipt.textContent)}
+ const previous=U.editId?S.tx.find(t=>t.id===U.editId):null;
+ const choice=fillPaymentSelect(el,previous,U.potChoice);
+ hint.textContent=choice==='none'?'只記入帳本，不扣減我的存錢筒；新共同支出對方仍會按其分攤同步（離線除外）。':choice==='keep'?'保留原有扣款連結；已有連結嘅帳戶會按已同步交易更新。':!navigator.onLine?'離線時不能扣減存錢筒，可選不扣減存錢筒。':privateError?'私人資料尚未同步，請稍後重新載入。':!ownPrivateReady()?'正在載入你的存錢筒…':choice==='auto'?'先設定 Spending Pool，或選其他存錢筒／不扣減。':(U.group==='共同'?'共同支出先扣 '+selectedShareRole(previous)+' 的分攤；新共同支出對方登入後由其私人存錢筒自行同步。':'個人支出扣全額；不足時按存錢筒原有規則處理。');
+ if(choice.startsWith(POT_PREFIX)&&ownPrivateReady()&&U.group==='共同'&&navigator.onLine&&!privateError){
+  const amount=parseAmount($('tx-amount').value),total=Math.round(amount*100),role=selectedShareRole(previous);
+  if(Number.isSafeInteger(total)&&total>0){const a=U.splitMode==='custom'?Math.round(Number(U.shareMrs)*100):Math.floor(total/2),b=U.splitMode==='custom'?Math.round(Number(U.shareMr)*100):total-a;if(Number.isSafeInteger(a)&&Number.isSafeInteger(b)&&a>=0&&b>=0&&a+b===total)hint.textContent+=' 預計扣 '+money((role==='Mrs Meow'?a:b)/100)+'。'}
+  if(previous&&ownPaymentLink(previous.id)&&ownPaymentLink(previous.id).shareRole===undefined)hint.textContent+=' 舊扣款將在本次更新時改按個人分攤。';
+ }
+ if(auto&&!ownPrivateReady()&&!privateBusy&&!privateError&&privateScope()&&navigator.onLine)refreshPrivatePots();
+}
+function renderPlannedPaymentPickers(auto=true){
+ const selects=document.querySelectorAll('[data-planned-pot]');
+ for(const el of selects){const id=el.dataset.plannedPot;fillPaymentSelect(el,null,U.plannedPotChoices[id]??null);el.onchange=()=>{U.plannedPotChoices[id]=el.value}}
+ if(auto&&selects.length&&!ownPrivateReady()&&!privateBusy&&!privateError&&privateScope()&&navigator.onLine)refreshPrivatePots();
+}
+function renderPendingPayment(){
+ const banner=$('payment-pending-banner'),label=$('payment-pending-text');if(!banner||!label)return;
+ const pending=ownPrivateReady()&&privateState.pendingPayment;
+ banner.classList.toggle('hidden',!pending&&!paymentNotice);
+ label.textContent=pending?(paymentBusy?'正在同步記帳及扣款…':'有一筆記帳付款未確認，請繼續同步，避免重複記帳。'):paymentNotice;
+ const btn=banner.querySelector('button');if(btn){btn.classList.toggle('hidden',!pending);btn.disabled=paymentBusy||privateBusy||!navigator.onLine}
+}
+function validatePaymentIntent(i,pots){
+ const validTx=t=>t&&typeof t.id==='string'&&t.id===i.txId&&['expense','income'].includes(t.type)&&Number.isSafeInteger(Math.round(Number(t.amount)*100))&&Number(t.amount)>0&&t.potPayment===undefined;
+ if(!i||typeof i.book!=='string'||!i.book||typeof i.txId!=='string'||!i.txId||!Number.isSafeInteger(i.baseRevision)||i.baseRevision<1||!validTx(i.after)||!(i.before===null||validTx(i.before))||!(i.source===null||typeof i.source==='string'&&pots.items.some(x=>x.name===i.source))||i.after.type!=='expense'||(i.shareRole!==undefined&&!P.includes(i.shareRole))||!(i.plannedId===null||typeof i.plannedId==='string')||!(i.recurring===null||i.recurring&&typeof i.recurring.id==='string')||(i.before&&(i.recurring||i.plannedId))||(i.recurring&&i.plannedId))throw Error('付款待同步資料格式不正確');
+ return i;
+}
+function samePaymentTx(a,b){return canonicalPrivate(a??null)===canonicalPrivate(b??null)}
+function buildPaymentShared(state,i){
+ const next=clonePrivate(state),old=next.tx.find(t=>t.id===i.txId)||null;
+ if(!samePaymentTx(old,i.before))throw Error('交易已被其他裝置更新，請重新核對');
+ if(i.before)next.tx=next.tx.map(t=>t.id===i.txId?clonePrivate(i.after):t);
+ else next.tx=[clonePrivate(i.after),...next.tx];
+ if(i.recurring){if(next.recurring.some(r=>r.id===i.recurring.id))throw Error('週期交易識別碼重複');next.recurring.push(clonePrivate(i.recurring))}
+ if(i.plannedId){const p=next.planned.find(v=>v.id===i.plannedId&&v.status==='planned');if(!p||p.recurringId!==i.after.recurringId||p.dueDate!==i.after.recurringDueDate||next.tx.some(t=>t.id!==i.txId&&t.recurringId===p.recurringId&&t.recurringDueDate===p.dueDate))throw Error('待確認交易已變更或入帳');p.status='posted'}
+ return normalizeState(next);
+}
+function applyPaymentIntent(state,i,tx){
+ let next=clonePrivate(state);delete next.pendingPayment;
+ const existing=next.links.find(l=>l.book===i.book&&l.txId===i.txId);
+ if(tx?.autoSharePot===true&&P.includes(i.shareRole)){
+  if(next.autoRole&&next.autoRole!==i.shareRole)throw Error('私人分攤身份與已有設定不同');
+  next.autoRole=i.shareRole;
+ }
+ if(!tx||tx.type!=='expense'||i.source===null){
+  if(existing)next=unlinkPrivate(next,i.book,i.txId);
+  if(tx?.autoSharePot===true&&i.source===null)next=skipAutoShare(next,i.book,i.txId);
+  return normalizePrivateState(next);
+ }
+ const index=next.pots.items.findIndex(x=>x.name===i.source);
+ if(index<0)throw Error('付款來源不存在');
+ const role=i.shareRole;
+ if(role!==undefined)next.version=2;
+ if(existing&&existing.entry.potPayment.name===i.source){
+  updatePrivateDebit(next,existing,privateDebitCents(tx,role));
+  if(role!==undefined)existing.shareRole=role;
+  return normalizePrivateState(next);
+ }
+ if(existing)next=unlinkPrivate(next,i.book,i.txId);
+ return addPrivateLink(next,i.book,tx,index,role);
+}
+// Can settle once the shared mutation is evidenced. A newer, conflicting
+// revision cannot be overwritten; keep existing links and perform normal reconciliation.
+function paymentIntentDecision(i,confirmed,knownCommit=false){
+ if(!confirmed||confirmed.revision<i.baseRevision)return 'wait';
+ const actual=confirmed.tx.find(t=>t.id===i.txId)||null;
+ if(samePaymentTx(actual,i.after)&&(confirmed.revision>i.baseRevision||samePaymentTx(i.before,i.after)))return 'apply';
+ if(confirmed.revision===i.baseRevision)return 'wait';
+ if(knownCommit||(!i.before&&actual))return 'apply';
+ return 'conflict';
+}
+async function settlePaymentIntent(scope,row,confirmed,knownCommit){
+ const i=row.state.pendingPayment;
+ if(!i||i.book!==scope.book)return {row,status:'pending',notice:'付款屬於另一帳本，請返回原帳本完成。'};
+ const decision=paymentIntentDecision(i,confirmed,knownCommit);
+ if(decision==='wait')return {row,status:'pending'};
+ let next=clonePrivate(row.state);delete next.pendingPayment;
+ if(decision==='apply')next=applyPaymentIntent(next,i,confirmed.tx.find(t=>t.id===i.txId)||null);
+ const reconciled=reconcilePrivateState(next,scope.book,confirmed.tx);next=reconciled.state;
+ const revision=await writePrivateRow(scope,next,row.revision);
+ if(!privateScopeMatches(scope))throw Error('登入身份已變更');
+ privateIssues=reconciled.issues;privateAutoPending=reconciled.pending;
+ return {row:{state:next,revision},status:decision==='apply'?'done':'conflict',notice:decision==='conflict'?'共同帳本已被更新；本次付款來源未套用，請核對原交易後再試。':''};
+}
+function publishPrivateRow(scope,row){if(!privateScopeMatches(scope))throw Error('登入身份已變更');privateState=row.state;privateRevision=row.revision;privateOwner=scope.user;}
+function adoptConfirmedPayment(scope,confirmed){
+ if(!privateScopeMatches(scope)||cloudLocalDirty||cloudConflict)throw Error('帳本狀態已變更');
+ if(confirmed.revision<cloudRevision)throw Error('共同帳本版本已變更，請重新同步');
+ S=confirmed.state;cloudRevision=confirmed.revision;
+ cacheConfirmedSnapshot();try{localStorage.setItem(K,JSON.stringify(S));persistPending()}catch(e){console.warn('共同帳本快照儲存失敗',e)}
+ setCloudStatus('雲端已同步');
+}
+async function resumePaymentIntent(scope,row,confirmed){
+ const i=row.state.pendingPayment;
+ if(!i||i.book!==scope.book)throw Error('找不到此帳本的待同步付款');
+ let knownCommit=false;
+ if(paymentIntentDecision(i,confirmed,false)==='wait'&&confirmed.revision===i.baseRevision){
+  const next=buildPaymentShared(confirmed.state,i);
+  // Recheck the complete deduction with the newest private state before committing.
+  applyPaymentIntent(row.state,i,i.after);
+  if(!samePaymentTx(i.before,i.after)||i.recurring||i.plannedId){
+   if(!privateScopeMatches(scope))throw Error('登入身份已變更');
+   if(!await verifyWriteMembership(scope.client,scope.user,scope.book)||!privateScopeMatches(scope))throw Error('帳本身份已變更，停止付款同步');
+   let saved=null;try{saved=await scope.client.rpc('save_app_state',{p_household_id:scope.book,p_expected_revision:i.baseRevision,p_state:next})}catch(e){}
+   if(!privateScopeMatches(scope))throw Error('登入身份已變更');
+   const revision=!saved?.error&&validCloudRevision(saved?.data);
+   if(revision===i.baseRevision+1){knownCommit=true;confirmed={state:next,tx:next.tx,revision}}
+   // An exact CAS acknowledgement is a confirmed write. Only ambiguous or
+   // failed acknowledgements need another round trip; later remote edits
+   // are reconciled through the normal Realtime/polling path.
+   else {const latest=await readConfirmedShared(scope);if(!latest||latest.revision<confirmed.revision)throw Error('未能確認付款版本');confirmed=latest}
+  }
+ }
+ adoptConfirmedPayment(scope,confirmed);
+ return settlePaymentIntent(scope,row,confirmed,knownCommit);
+}
+async function performPayment(spec=null){
+ const scope=privateScope();
+ if(!scope||!navigator.onLine||!sharedConfirmed()||paymentBusy||privateBusy){toast('請先完成共同帳本及存錢筒同步，再試一次。',true);return 'failed'}
+ // Never start a new debit without the explicitly captured share identity.
+ // Legacy already-persisted journals can still be recovered safely.
+ if(spec&&spec.source!==null&&!P.includes(spec.shareRole)){toast('未確認個人分攤身份，已停止記帳及扣款。請重新載入最新版。',true);return 'failed'}
+ paymentBusy=true;privateBusy=true;paymentNotice='正在同步記帳及存錢筒…';lastPaymentReceipt='';$('app-shell').inert=true;renderPendingPayment();
+ let staged=false;
+ try{
+  // Independent read-only requests can safely run in parallel.
+  let [row,confirmed]=await Promise.all([readPrivateRow(scope),readConfirmedShared(scope)]);publishPrivateRow(scope,row);updatePrivateStatus();
+  if(spec&&row.state.pendingPayment){staged=true;toast('已有一筆付款待同步，請先完成，避免重複記帳。',true);return 'failed'}
+  if(!confirmed)throw Error('未能確認共同帳本最新版本');
+  if(spec){
+   if(confirmed.revision!==cloudRevision||canonicalPrivate(confirmed.state)!==canonicalPrivate(S)){adoptConfirmedPayment(scope,confirmed);throw Error('共同帳本已更新，請重新核對記帳資料')}
+   const reconciled=reconcilePrivateState(row.state,scope.book,confirmed.tx);
+   if(reconciled.issues.length)throw Error('請先核對未能調整的存錢筒支出');
+   const i={book:scope.book,txId:spec.after.id,baseRevision:confirmed.revision,before:spec.before?clonePrivate(spec.before):null,after:clonePrivate(spec.after),source:spec.source,...(spec.shareRole===undefined?{}:{shareRole:spec.shareRole}),recurring:spec.recurring?clonePrivate(spec.recurring):null,plannedId:spec.plannedId??null};
+   validatePaymentIntent(i,reconciled.state.pots);
+   buildPaymentShared(confirmed.state,i);applyPaymentIntent(reconciled.state,i,i.after);
+   const pending=clonePrivate(reconciled.state);if(i.shareRole!==undefined)pending.version=2;pending.pendingPayment=i;
+   const revision=await writePrivateRow(scope,pending,row.revision);
+   row={state:pending,revision};staged=true;publishPrivateRow(scope,row);updatePrivateStatus();
+  }else if(!row.state.pendingPayment){toast('沒有待同步付款');return 'done'}
+  else staged=true;
+  const txId=row.state.pendingPayment?.txId;
+  const result=await resumePaymentIntent(scope,row,confirmed);publishPrivateRow(scope,result.row);
+  privateError='';paymentNotice=result.notice||'';
+  if(result.status==='done'){
+   const link=result.row.state.links.find(l=>l.book===scope.book&&l.txId===txId);
+   lastPaymentReceipt=link?'本筆私人存錢筒扣款：'+money(link.entry.potPayment.amount/100)+' · '+link.entry.potPayment.name:'本筆不扣減我的存錢筒';
+   toast('已同步 · '+lastPaymentReceipt);return 'done'}
+  if(result.status==='conflict'){toast(result.notice,true);return 'conflict'}
+  toast('付款待同步，請按「繼續同步」，不要重複記帳。',true);return 'pending';
+ }catch(e){
+  if(privateScopeMatches(scope)){privateError=e.message||'未能確認付款同步';toast(staged?'付款待同步：'+privateError:privateError,true)}
+  return staged?'pending':'failed';
+ }finally{
+  paymentBusy=false;if(paymentNotice==='正在同步記帳及存錢筒…')paymentNotice='';
+  if(!recoveryMode)$('app-shell').inert=false;
+  if(privateScopeMatches(scope)){privateBusy=false;updatePrivateStatus();if(U.tab==='pots')renderPots(false)}
+ }
+}
+async function startPaymentIntent(spec){return performPayment(spec)}
+async function retryPendingPayment(){const result=await performPayment();if(result==='done'||result==='conflict')render()}
+
+function updatePrivateStatus(){
+ const el=$('private-status');if(el)el.textContent=privateBusy?'正在與私人雲端同步…':privateError||('🔒 只限目前登入帳戶 · 私人雲端'+(privateAutoPending.length?' · '+privateAutoPending.length+' 筆分攤待扣款':''));
+ renderPendingPayment();if(U.tab==='add')renderPaymentPicker(false);if(U.tab==='settings')renderPlannedPaymentPickers(false);
+}
+async function refreshPrivatePots(force=true){
+ const scope=privateScope();if(!scope||privateBusy||paymentBusy)return;
+ privateBusy=true;const oldOwner=privateOwner,oldRev=privateRevision,oldIssues=canonicalPrivate([privateIssues,privateAutoPending]),oldError=privateError;
+ if(force||!ownPrivateReady()||privateError||privateState?.pendingPayment)updatePrivateStatus();
+ try{
+  const row=await readPrivateRow(scope);if(!privateScopeMatches(scope))return;
+  privateRefreshAt=Date.now();
+  const changed=privateOwner!==scope.user||row.revision!==privateRevision;
+  privateState=row.state;privateRevision=row.revision;privateOwner=scope.user;privateError='';
+  if(!confirmedLocalRole()&&P.includes(privateState.autoRole)){try{localStorage.setItem(roleKey(),privateState.autoRole);loadMyRole()}catch(e){}}
+  if(changed){privateIssues=[];privateAutoPending=[];privateReconcileCheckpoint=null}
+  let confirmed=null;
+  if(sharedConfirmed()&&privateState.pendingPayment){
+   confirmed=await readConfirmedShared(scope);if(!privateScopeMatches(scope))return;
+   if(confirmed){const result=await settlePaymentIntent(scope,{state:privateState,revision:privateRevision},confirmed,false);if(!privateScopeMatches(scope))return;privateState=result.row.state;privateRevision=result.row.revision;paymentNotice=result.notice||paymentNotice}
+  }
+  if(sharedConfirmed()&&!privateState.pendingPayment){
+   const links=privateLinksForBook(privateState,scope.book),stamp=privateReconcileCheckpoint,hasAuto=S.tx.some(t=>t.autoSharePot===true);
+   if(!links.length&&!hasAuto){privateIssues=[];privateAutoPending=[];privateReconcileCheckpoint={shared:cloudRevision,private:privateRevision}}
+   else if(force||confirmed||!stamp||stamp.shared!==cloudRevision||stamp.private!==privateRevision||privateIssues.length||privateAutoPending.length){
+    confirmed=confirmed||await readConfirmedShared(scope);if(!privateScopeMatches(scope))return;
+    if(confirmed){
+     const result=reconcilePrivateState(privateState,scope.book,confirmed.tx);privateIssues=result.issues;privateAutoPending=result.pending;
+     if(canonicalPrivate(result.state)!==canonicalPrivate(privateState)){
+      privateRevision=await writePrivateRow(scope,result.state,privateRevision);if(!privateScopeMatches(scope))return;privateState=result.state;
+     }
+     // Never skip reconciliation if the shared revision changes while reading.
+     privateReconcileCheckpoint=privateIssues.length?null:{shared:confirmed.revision,private:privateRevision};
+    }
+   }
+  }
+ }catch(e){if(privateScopeMatches(scope)){privateError=e.message||'私人雲端連接失敗';privateReconcileCheckpoint=null}}
+ finally{
+  if(privateScopeMatches(scope)){
+   privateBusy=false;
+   if(U.tab==='pots'&&(oldOwner!==privateOwner||oldRev!==privateRevision||oldIssues!==canonicalPrivate([privateIssues,privateAutoPending])||oldError!==privateError||$('pot-panel')?.querySelector?.('input:disabled')&&!privateError))renderPots(false);
+   else updatePrivateStatus();
+  }
+ }
+}
+async function mutatePrivate(change,message,requireShared=false){
+ const scope=privateScope();
+ if(!scope||privateOwner!==scope.user||!privateState||privateBusy)return toast('私人資料仍未準備好，請重新載入',true);
+ if(!navigator.onLine)return toast('私人資料須連線儲存，請稍後再試；共用帳本離線功能不受影響。',true);
+ if(privateError)return toast('請先重新載入私人資料，再作修改。',true);
+ if(privateState.pendingPayment)return toast('有記帳付款待同步，請先完成同步。',true);
+ privateBusy=true;updatePrivateStatus();
+ try{
+  let base=clonePrivate(privateState);
+  const confirmed=(requireShared||privateLinksForBook(base,scope.book).length||S.tx.some(t=>t.autoSharePot===true))&&sharedConfirmed()?await readConfirmedShared(scope):null;
+  if(!privateScopeMatches(scope))return;
+  if(requireShared&&!confirmed)return toast('請待共同帳本完成同步，再試一次。',true);
+  if(confirmed){const result=reconcilePrivateState(base,scope.book,confirmed.tx,confirmedLocalRole(),false);base=result.state;privateIssues=result.issues}
+  let next;
+  try{
+   next=normalizePrivateState(change(base,confirmed));
+   if(confirmed){const result=reconcilePrivateState(next,scope.book,confirmed.tx);next=result.state;privateIssues=result.issues;privateAutoPending=result.pending}
+  }catch(e){return toast(e.message,true)}
+  const revision=await writePrivateRow(scope,next,privateRevision);if(!privateScopeMatches(scope))return;
+  privateState=next;privateRevision=revision;privateError='';
+  if(confirmed)privateReconcileCheckpoint={shared:confirmed.revision,private:revision};
+  toast(message||'已儲存私人資料');
+ }catch(e){if(privateScopeMatches(scope)){privateError=e.message;toast(privateError,true)}}
+ finally{if(privateScopeMatches(scope)){privateBusy=false;if(U.tab==='pots')renderPots(false);else updatePrivateStatus()}}
+}
+function usePersonalPreset(){
+ if(!privateState||privateState.pots.items.length||Object.keys(privateState.pots.months).length||privateState.pots.bank!==null||privateState.links.length)return toast('已有私人資料，不能覆蓋。',true);
+ if(!confirm('加入原有三個常用存錢筒？每月總額由你自己設定，只會套用到目前登入帳戶。'))return;
+ mutatePrivate(s=>{
+  if(s.pots.items.length||Object.keys(s.pots.months).length||s.pots.bank!==null||s.links.length)throw Error('已有私人資料，不能覆蓋。');
+  const target=s.pots.target??null,monthPlan=s.pots.monthPlan;
+  s.pots=potModel({});s.pots.target=target;
+  if(monthPlan)s.pots.monthPlan={...monthPlan,allocations:s.pots.items.map(x=>({name:x.name,amount:0}))};
+  return s;
+ },'已加入常用存錢筒，請設定你的每月總額');
+}
+function submitCustomPot(){let n,icon,b,m;try{n=$('new-pot-name').value;icon=$('new-pot-icon').value;b=cents($('new-pot-balance').value);m=cents($('new-pot-monthly').value)}catch(e){return toast(e.message,true)}mutatePrivate(s=>{s.pots=createCustomPot(s.pots,n,icon,b,m);return s},'已新增存錢筒')}
+function potEdit(i,field,value){
+ let n;try{n=cents(value)}catch(e){return toast(e.message,true)}
+ const expected=field==='bank'?privateState?.pots.bank:field==='balance'?privateState?.pots.items[i]?.balance:undefined;
+ mutatePrivate(s=>{
+  if((field==='bank'&&s.pots.bank!==expected)||(field==='balance'&&s.pots.items[i]?.balance!==expected)){setTimeout(()=>refreshPrivatePots(true),0);throw Error('同步到新的扣款，請先核對最新結餘再修改。')}
+  if(!['bank','balance','monthly','target'].includes(field))throw Error('欄位無效');
+  if(n<0&&(field!=='balance'||s.pots.items[i]?.name!=='HSBC Insurance Saving'))throw Error('不允許負數');
+  if(field==='target'){if(n<=0)throw Error('每月總額必須大於零');s.pots.target=n}
+  else if(field==='bank')s.pots.bank=n;
+  else {if(!s.pots.items[i])throw Error('存錢筒不存在');s.pots.items[i][field]=n}
+  return s;
+ });
+}
+function editMonthPlan(month,action,index=0,value=null){
+ if(month!==ld().slice(0,7))return toast('月份已轉換，請重新載入存錢筒',true);
+ let n=value;try{if(action==='target'||action==='amount')n=cents(value)}catch(e){return toast(e.message,true)}
+ if(action==='cancel'&&!confirm('取消本月個別設定，改用你的每月預設？尚未分配的臨時金額將不會保留。'))return;
+ mutatePrivate(s=>{if(month!==ld().slice(0,7))throw Error('月份已轉換，請重新載入存錢筒');s.pots=setMonthPotPlan(s.pots,month,action,index,n);return s},action==='cancel'?'本月已改用每月預設':'已儲存本月個別設定');
+}
+function confirmPotAllocation(){
+ if(!privateState)return;
+ const p=privateState.pots,m=ld().slice(0,7),plan=monthPotPlan(p,m);
+ if(!confirm('確認 '+m+' 分配 '+money((plan.target||0)/100)+'？優先償還後備金。'))return;
+ mutatePrivate((s,confirmed)=>{if(m!==ld().slice(0,7))throw Error('月份已轉換，請重新核對分配');if(privateIssues.length||privateLinksForBook(s,householdId).length&&!confirmed)throw Error('請先同步及核對已連結的共同支出');s.pots=allocatePots(s.pots,m);return s},'本月私人分配完成');
+}
+function potDebit(i){
+ const v=prompt('實際從銀行支付的金額（不會另建共同交易）');if(v===null)return;
+ mutatePrivate((s,confirmed)=>{if(privateIssues.length||privateLinksForBook(s,householdId).length&&!confirmed)throw Error('請先同步及核對已連結的共同支出');s.pots=potSpend(s.pots,i,cents(v),'manual:'+uid());return s},'已扣除存錢筒金額');
+}
+function linkExistingPotExpense(i){
+ if(!privateState||!sharedConfirmed())return toast('請先等共同帳本完成同步',true);
+ if(privateIssues.length)return toast('請先處理需核對的私人支出',true);
+ const book=householdId,used=new Set(privateLinksForBook(privateState,book).map(x=>x.txId));
+ const choices=S.tx.filter(t=>t.type==='expense'&&!used.has(t.id)).slice(0,30);
+ if(!choices.length)return toast('沒有未連結支出',true);
+ const answer=prompt('選擇已記錄、尚未扣除存錢筒金額的支出編號：\n'+choices.map((t,j)=>(j+1)+'. '+t.date+' HK$'+t.amount+' '+(t.note||'')).join('\n'));if(answer===null)return;
+ const n=Number(answer);if(!Number.isInteger(n)||n<1||n>choices.length)return toast('選擇無效',true);
+ const tx=choices[n-1];let role;try{role=confirmBudgetRole(myRole);if(!confirm('確認連結自己的預算負擔 '+money(privateDebitCents(tx,role)/100)+'，尚未手動扣款？只會連結你目前登入的私人帳戶。'))return}catch(e){return toast(e.message,true)}
+ mutatePrivate((s,confirmed)=>{if(!confirmed||householdId!==book||privateIssues.length)throw Error('共同帳本正在同步或需要核對');const now=confirmed.tx.find(t=>t.id===tx.id);if(!now||now.type!=='expense'||!samePaymentTx(now,tx))throw Error('交易已更新，請重新選擇');return addPrivateLink(s,book,now,i,role)},'已連結私人支出',true);
+}
+function cancelPrivateLink(book,id){if(!confirm('解除私人連結並回補原扣款？共同交易保持不變。'))return;mutatePrivate((s,confirmed)=>{const t=confirmed?.tx.find(x=>x.id===id);let next=unlinkPrivate(s,book,id);if(t?.autoSharePot===true)next=skipAutoShare(next,book,id);return next},'已解除私人連結',true)}
+function downloadPrivateBackup(){
+ if(!privateState||privateOwner!==cloudUser?.id)return toast('請先載入你的私人資料',true);
+ if(privateState.pendingPayment)return toast('請先完成待同步付款，再備份。',true);
+ const data={kind:'meow-private-pots',owner:privateOwner,state:privateState};const value=JSON.stringify(data,null,2);
+ const box=$('private-bk');if(box)box.value=value;
+ const blob=new Blob([value],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='meow-private-pots-'+ld()+'.json';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);toast('已產生私人備份，請妥善保存');
+}
+function importPrivateBackup(){
+ try{
+  const raw=JSON.parse($('private-bk').value);
+  if(raw.kind!=='meow-private-pots'||raw.owner!==cloudUser?.id||raw.owner!==privateOwner)throw Error('備份並非目前登入帳戶的私人備份');
+  const next=normalizePrivateState(clonePrivate(raw.state));
+  if(next.pendingPayment)throw Error('備份含未完成付款，請先核對原帳戶；不會自動重播。');
+  if(!confirm('匯入會覆蓋目前登入帳戶的存錢筒資料，請先備份。確定？'))return;
+  mutatePrivate(()=>next,'私人備份已還原');
+ }catch(e){toast(e.message,true)}
+}
+function renderPots(auto=true){
+ const el=$('pot-panel');if(!el)return;
+ el.innerHTML='<div class="flex items-center justify-between gap-2"><h3 class="font-bold">🐷 存錢筒</h3><button type="button" onclick="refreshPrivatePots()" class="text-xs underline text-brand-700">重新載入</button></div><p id="private-status" class="text-xs text-slate-600" role="status"></p>';
+ updatePrivateStatus();
+ if(!privateState||privateOwner!==cloudUser?.id){if(auto&&!privateBusy)refreshPrivatePots();return}
+ const p=privateState.pots,m=ld().slice(0,7),history=p.months[m],plan=monthPotPlan(p,m),money=n=>n===null||n===undefined?'未設定':(n/100).toFixed(2);
+ const disabled=privateBusy||!!privateError||!!privateState.pendingPayment;
+ const add=(tag,txt,cls='')=>{const n=document.createElement(tag);n.textContent=txt;n.className=cls;el.append(n);return n};
+ const button=(txt,fn,cls='underline text-brand-700 font-semibold',blocked=false)=>{const b=add('button',txt,cls);b.type='button';b.onclick=fn;b.disabled=disabled||blocked;return b};
+ const field=(label,value,fn)=>{const l=add('label',label,'block text-xs font-semibold');const input=document.createElement('input');input.type='number';input.step='0.01';input.inputMode='decimal';input.className='mt-1 border rounded-xl p-2 w-full';input.value=value;input.disabled=disabled;input.onchange=()=>fn(input.value);l.append(input)};
+ add('p','只限你本人帳戶可讀寫；私人結餘、分配及連結不會存入共同帳本。','text-xs text-slate-600');
+ if(!p.items.length&&!Object.keys(p.months).length&&p.bank===null&&!privateState.links.length)button('加入三個常用存錢筒（總額自行設定）',usePersonalPreset,'w-full rounded-xl bg-brand-50 p-2 text-brand-700 font-bold text-sm');
+ field('我的每月預設分配總額 HK$',p.target===null?'':p.target/100,v=>potEdit(0,'target',v));
+ add('p','每人獨立設定。可隨時調整預設，未分配月份沿用；已分配紀錄不會變更。','text-xs text-slate-600');
+ add('h4',m+' 本月分配','font-bold border-t pt-2');
+ if(history){add('p','本月實際已分配 HK$ '+money(history.total)+'；調整預設只影響未來分配。','text-sm font-semibold text-emerald-700')}
+ else if(plan.override){
+  field('本月個別分配總額 HK$',plan.target===null?'':plan.target/100,v=>editMonthPlan(m,'target',0,v));
+  button('取消本月個別設定，改用每月預設',()=>editMonthPlan(m,'cancel'),'w-full rounded-xl bg-slate-100 p-2 text-slate-700 font-bold text-sm');
+ }else{
+  add('p','本月沿用每月預設 HK$ '+money(plan.target),'text-sm font-semibold');
+  button('只調整本月分配金額',()=>editMonthPlan(m,'start'),'w-full rounded-xl border border-brand-200 bg-brand-50 p-2 text-brand-700 font-bold text-sm');
+ }
+ field('銀行結餘 HK$',p.bank===null?'':p.bank/100,v=>potEdit(0,'bank',v));
+ add('p','我的後備金（Cash Pool）：HK$ '+money(reserve(p)),'font-semibold text-sm');
+ const detail=document.createElement('details');detail.className='rounded-xl border border-brand-200 bg-brand-50 p-3';detail.innerHTML='<summary class="cursor-pointer text-sm font-bold text-brand-700">＋ 新增存錢筒</summary><form class="mt-3 space-y-3" onsubmit="event.preventDefault();submitCustomPot()"><label class="block text-xs font-semibold">名稱<input id="new-pot-name" required maxlength="40" class="mt-1 w-full rounded-xl border bg-white p-2 text-sm" placeholder="例如：Travel Fund"></label><label class="block text-xs font-semibold">圖示<select id="new-pot-icon" class="mt-1 w-full rounded-xl border bg-white p-2 text-sm">'+POT_ICONS.map(icon=>'<option value="'+icon+'">'+icon+'</option>').join('')+'</select></label><div class="grid grid-cols-2 gap-2"><label class="block text-xs font-semibold">初始結餘 HK$<input id="new-pot-balance" required type="number" min="0" step="0.01" inputmode="decimal" value="0" class="mt-1 w-full rounded-xl border bg-white p-2 text-sm"></label><label class="block text-xs font-semibold">每月分配 HK$<input id="new-pot-monthly" required type="number" min="0" step="0.01" inputmode="decimal" value="0" class="mt-1 w-full rounded-xl border bg-white p-2 text-sm"></label></div><p class="text-xs text-slate-600">初始結餘由自己的後備金劃分，不改變銀行總額。</p><button type="submit" class="w-full rounded-xl bg-brand-600 py-2 text-sm font-bold text-white" '+(disabled?'disabled':'')+'>確認新增</button></form>';el.append(detail);
+ p.items.forEach((x,i)=>{
+  add('h4',(x.icon?x.icon+' ':'')+x.name,'font-bold pt-3 border-t');
+  field('結餘 HK$',x.balance/100,v=>potEdit(i,'balance',v));field('每月預設分配 HK$',x.monthly/100,v=>potEdit(i,'monthly',v));
+  if(!history&&plan.override)field('本月個別分配 HK$',plan.allocations.find(a=>a.name===x.name).amount/100,v=>editMonthPlan(m,'amount',i,v));
+  if(history){const allocation=history.allocations.find(a=>a.name===x.name);if(allocation)add('p','本月已分配 HK$ '+money(allocation.amount),'text-xs text-emerald-700')}
+  add('p','欠後備金 HK$ '+money(x.debt),'text-sm');
+  button('手動扣款',()=>potDebit(i),'underline text-brand-700',privateIssues.length>0);button('連結已有支出',()=>linkExistingPotExpense(i),'underline text-brand-700 ml-3',privateIssues.length>0||!sharedConfirmed());
+ });
+ const defaultTotal=p.items.reduce((a,x)=>a+x.monthly,0),total=plan.allocations.reduce((a,x)=>a+x.amount,0);
+ add('p','預設分配合計 HK$ '+money(defaultTotal)+' / '+money(p.target),'font-semibold text-sm');
+ if(defaultTotal!==p.target||p.target===null)add('p','請核對每月預設總額與各存錢筒的預設分配。','text-xs font-bold text-amber-800');
+ if(!history){add('p','本月分配合計 HK$ '+money(total)+' / '+money(plan.target)+(plan.override?'（只限本月）':''),'font-semibold text-sm');
+  if(total!==plan.target||plan.target===null)add('p','本月各存錢筒分配合計必須等於本月總額。','text-xs font-bold text-amber-800');
+  if(potMonthDue(p,ld()))add('p','本月尚未分配，請核對銀行結餘及確認。','text-sm font-bold');
+ }
+ if(!sharedConfirmed()&&privateState.links.length)add('p','共同帳本未確認同步，私人連結暫不調整。','text-xs text-amber-800');
+ button(history?'本月已分配':'確認本月分配',confirmPotAllocation,'bg-brand-600 text-white rounded-xl p-2 w-full',!!history||plan.target===null||total!==plan.target||privateIssues.length>0||(!sharedConfirmed()&&privateState.links.length>0));
+ if(privateIssues.length){add('h4','需要核對的私人交易','font-bold text-amber-800');privateIssues.forEach(issue=>{add('p',issue.message,'text-xs text-amber-800');button('解除連結並回補',()=>cancelPrivateLink(issue.book,issue.txId))})}
+ if(privateAutoPending.length){add('h4','共同分攤待扣款','font-bold text-amber-800');for(const q of privateAutoPending){const t=S.tx.find(x=>x.id===q.txId);if(!t)continue;add('p',t.date+' · '+(t.note||catPath(t))+' · '+q.message,'text-xs text-amber-800');button('選擇我的付款來源',()=>editTx(t.id),'underline text-brand-700',!sharedConfirmed());}}
+ add('h4','私人備份','font-bold border-t pt-3');add('p','備份只含目前登入帳戶的私人資料，不包含其他帳戶。請勿分享備份。','text-xs text-slate-600');
+ const bk=document.createElement('textarea');bk.id='private-bk';bk.rows=4;bk.className='w-full rounded-xl border p-2 text-xs font-mono';bk.placeholder='私人 JSON 備份內容';el.append(bk);
+ button('下載私人 JSON',downloadPrivateBackup,'rounded-xl bg-brand-50 text-brand-700 font-bold p-2');button('匯入私人備份',importPrivateBackup,'rounded-xl bg-slate-800 text-white font-bold p-2 ml-2');
 }
 function renderSettings(){
+ $('identity-seg').innerHTML=P.map(role=>`<button type="button" onclick="setMyRole('${role}')" class="py-2.5 rounded-xl border text-xs font-bold ${myRole===role?'border-brand-600 bg-brand-50 text-brand-700':'border-slate-200 bg-white text-slate-600'}" aria-pressed="${myRole===role}">${role}</button>`).join('');
+ renderRecurring();
  const t=$('nc-type').value,p=$('nc-parent').value;
  $('nc-parent').innerHTML='<option value="">最上層 (主分類)</option>'+mains(t).map(c=>`<option value="${esc(c.id)}">${esc(c.name)} 下面 (子分類)</option>`).join('');
  $('nc-parent').value=p&&mains(t).some(c=>c.id===p)?p:'';
  const row=(c,sub)=>`<div class="flex items-center justify-between gap-2 ${sub?'text-xs bg-white p-2 rounded-xl border border-slate-100':'text-xs font-bold'}"><span class="min-w-0 ${c.archived?'line-through text-slate-400':''}">${sub?'↳ ':''}${esc(c.name)}${!sub?` <span class="text-[10px] px-1.5 rounded ${c.type==='expense'?'bg-red-100 text-red-600':'bg-emerald-100 text-emerald-600'}">${c.type==='expense'?'支出':'收入'}</span>`:''}${c.archived?' (已封存)':''}</span><span class="shrink-0"><button type="button" onclick="renameCat('${esc(c.id)}')" aria-label="重新命名分類" class="p-1">✏️</button>${c.archived?`<button type="button" onclick="unarchive('${esc(c.id)}')" aria-label="取消封存" class="p-1">↩️</button>`:''}<button type="button" onclick="delCat('${esc(c.id)}')" aria-label="刪除或封存分類" class="p-1">🗑️</button></span></div>`;
  $('cat-tree').innerHTML=S.cats.filter(c=>!c.parentId).map(m=>`<div class="bg-slate-50 p-3 rounded-2xl border border-slate-200 space-y-1.5">${row(m,false)}${S.cats.filter(c=>c.parentId===m.id).map(s=>row(s,true)).join('')}</div>`).join('')||'<div class="text-xs text-slate-400 py-3">未有分類</div>';
 }
+// Mutate categories and their budgets as one reversible save operation.
+function persistCategoryChange(change){
+ const oldCats=S.cats,oldBudgets=S.budgets;
+ S.cats=oldCats.map(c=>({...c}));S.budgets=JSON.parse(JSON.stringify(oldBudgets));
+ try{change();if(save())return true}catch(e){toast('分類變更失敗：'+e.message,true)}
+ S.cats=oldCats;S.budgets=oldBudgets;return false;
+}
 function addCat(){
  const name=$('nc-name').value.trim();if(!name)return toast('請輸入分類名稱',true);
  const parentId=$('nc-parent').value||null,parent=parentId?cat(parentId):null,type=$('nc-type').value;
  if(parentId&&(!parent||parent.type!==type||parent.parentId||parent.archived))return toast('請選擇有效主分類',true);
  if(S.cats.some(c=>c.type===type&&c.parentId===(parentId||null)&&c.name.toLocaleLowerCase()===name.toLocaleLowerCase()&&!c.archived))return toast('同一層已有相同名稱分類',true);
- S.cats.push({id:uid(),name,type,icon:parentId?'▫️':(type==='expense'?'📁':'💰'),parentId});if(save()){$('nc-name').value='';toast('分類新增成功！');renderSettings()}
+ if(persistCategoryChange(()=>S.cats.push({id:uid(),name,type,icon:parentId?'▫️':(type==='expense'?'📁':'💰'),parentId}))){$('nc-name').value='';toast('分類新增成功！');renderSettings()}
 }
-function renameCat(id){const c=cat(id);if(!c)return;const n=prompt('請輸入新分類名稱：',c.name);if(n&&n.trim()){const name=n.trim();if(S.cats.some(x=>x.id!==id&&x.type===c.type&&x.parentId===c.parentId&&x.name.toLocaleLowerCase()===name.toLocaleLowerCase()&&!x.archived))return toast('同一層已有相同名稱分類',true);c.name=name;if(save()){toast('改名成功');renderSettings()}}}
-function unarchive(id){const c=cat(id);if(!c)return;c.archived=false;if(save())renderSettings()}
+function renameCat(id){const c=cat(id);if(!c)return;const n=prompt('請輸入新分類名稱：',c.name);if(n&&n.trim()){const name=n.trim();if(S.cats.some(x=>x.id!==id&&x.type===c.type&&x.parentId===c.parentId&&x.name.toLocaleLowerCase()===name.toLocaleLowerCase()&&!x.archived))return toast('同一層已有相同名稱分類',true);if(persistCategoryChange(()=>{cat(id).name=name})){toast('改名成功');renderSettings()}}}
+function unarchive(id){if(!cat(id))return;if(persistCategoryChange(()=>{cat(id).archived=false}))renderSettings()}
 function delCat(id){
  const c=cat(id);if(!c)return;
  if(S.cats.some(x=>x.parentId===id))return alert('此主分類包含子分類，請先處理所有子分類。');
- const used=S.tx.some(t=>t.categoryId===id||t.subCategoryId===id);
- if(used){if(!confirm('已有交易紀錄使用此分類，唔可以刪除。改為「封存」？（舊紀錄保留，唔再顯示喺記帳選項）'))return;c.archived=true;if(save()){toast('已封存');renderSettings()}return}
- if(!confirm('確定刪除此分類？'))return;S.cats=S.cats.filter(x=>x.id!==id);Object.values(S.budgets).forEach(b=>{if(b)delete b[id]});if(save()){toast('分類已刪除');renderSettings()}
+ const referenced=t=>t.categoryId===id||t.subCategoryId===id;
+ const used=S.tx.some(referenced)||S.recurring.some(referenced)||S.planned.some(referenced);
+ if(used){
+  if(c.archived)return toast('已有交易或週期紀錄使用此分類，必須保留封存分類',true);
+  if(!confirm('已有交易、週期設定或待確認紀錄使用此分類，唔可以刪除。改為「封存」？（舊紀錄保留；待確認交易須先還原分類再入帳）'))return;
+  if(persistCategoryChange(()=>{cat(id).archived=true})){toast('已封存');renderSettings()}return;
+ }
+ if(!confirm('確定刪除此分類？'))return;
+ if(persistCategoryChange(()=>{S.cats=S.cats.filter(x=>x.id!==id);Object.values(S.budgets).forEach(b=>{if(b)delete b[id]})})){toast('分類已刪除');renderSettings()}
 }
-function showBackup(){$('bk').value=JSON.stringify(S,null,2);$('bk').focus();$('bk').select();toast('備份已生成，請複製並保存')}
+// Phone keypad is deliberately read-only: no IME, alphabetic or Chinese input.
+// Physical keyboards and paste only accept complete numeric expressions.
+let amountPadOpen=false;
+const AMOUNT_OPS=['+','−','×','÷'];
+function normalizeAmountText(raw){return String(raw).replace(/\s/g,'').replace(/\*/g,'×').replace(/\//g,'÷').replace(/-/g,'−')}
+function parseAmount(raw){
+ const s=normalizeAmountText(raw).replace(/×/g,'*').replace(/÷/g,'/').replace(/−/g,'-');
+ if(s.length>100||!/^\d+(?:\.\d*)?(?:[+*/-]\d+(?:\.\d*)?)*$/.test(s))return NaN;
+ const tokens=s.match(/\d+(?:\.\d*)?|[+*/-]/g);let total=0,term=Number(tokens[0]),sign=1;
+ for(let i=1;i<tokens.length;i+=2){const op=tokens[i],v=Number(tokens[i+1]);if(op==='*')term*=v;else if(op==='/')term/=v;else{total+=sign*term;term=v;sign=op==='+'?1:-1}}
+ const result=total+sign*term,cents=Math.round(result*100);return Number.isSafeInteger(cents)?cents/100:NaN;
+}
+function nextAmountText(raw,key){
+ let value=normalizeAmountText(raw);
+ if(!/^[0-9.+−×÷]*$/.test(value))value='';
+ if(key==='clear')return '';
+ if(key==='back')return value.slice(0,-1);
+ if(AMOUNT_OPS.includes(key)){
+  if(!value)return value;
+  if(AMOUNT_OPS.includes(value.slice(-1)))return value.slice(0,-1)+key;
+  return value.length<100?value+key:value;
+ }
+ if(!/^[0-9.]$/.test(key)||value.length>=100)return value;
+ const token=value.split(/[+−×÷]/).pop();
+ if(key==='.')return token.includes('.')?value:value+(token?'.':'0.');
+ if(token==='0')return value.slice(0,-1)+key;
+ return value+key;
+}
+function updateAmountKeypad(){
+ const input=$('tx-amount'),preview=$('amount-result');if(!input)return;
+ const v=parseAmount(input.value);
+ if(preview)preview.textContent=input.value&&Number.isFinite(v)?'= '+money(v):'';
+ if(U.tab==='add')renderPaymentPicker(false);
+}
+function openAmountKeypad(){
+ if(paymentBusy||U.saving||U.tab!=='add')return;
+ const pad=$('amount-pad'),input=$('tx-amount');if(!pad||!input)return;
+ amountPadOpen=true;pad.hidden=false;input.setAttribute('aria-expanded','true');updateAmountKeypad();
+}
+function closeAmountKeypad(){
+ amountPadOpen=false;const pad=$('amount-pad'),input=$('tx-amount');if(pad)pad.hidden=true;if(input)input.setAttribute('aria-expanded','false');
+}
+function amountKey(key){
+ if(paymentBusy||U.saving||U.tab!=='add')return;
+ const input=$('tx-amount');if(!input)return;
+ if(key==='='||key==='done'){
+  if(!input.value){if(key==='done')closeAmountKeypad();return}
+  const result=parseAmount(input.value);
+  if(!Number.isFinite(result)||result<0){toast('請輸入有效算式（不能除以零或得出負數）',true);return}
+  input.value=String(result);if(key==='done')closeAmountKeypad();
+ }else input.value=nextAmountText(input.value,key);
+ updateAmountKeypad();
+}
+function handleAmountKeydown(e){
+ if(e.ctrlKey||e.metaKey||e.altKey||e.key==='Tab')return;
+ const key=normalizeAmountText(e.key);
+ if(/^[0-9.]$/.test(key)||AMOUNT_OPS.includes(key)){e.preventDefault();openAmountKeypad();amountKey(key)}
+ else if(e.key==='Backspace'||e.key==='Delete'){e.preventDefault();amountKey(e.key==='Backspace'?'back':'clear')}
+ else if(e.key==='Enter'||e.key==='='){e.preventDefault();amountKey('=')}
+ else if(e.key==='Escape'){e.preventDefault();closeAmountKeypad()}
+ else if(e.key.length===1||e.isComposing)e.preventDefault();
+}
+function handleAmountPaste(e){
+ e.preventDefault();const text=normalizeAmountText(e.clipboardData?.getData('text')||'');
+ if(!text||!Number.isFinite(parseAmount(text))||text.length>100){toast('金額只可輸入數字、小數點及加減乘除',true);return}
+ $('tx-amount').value=text;openAmountKeypad();updateAmountKeypad();
+}
+document.addEventListener('pointerdown',e=>{if(amountPadOpen&&!e.target?.closest?.('#amount-entry'))closeAmountKeypad()});
+function downloadBackup(){const blob=new Blob([JSON.stringify(normalizeState(JSON.parse(JSON.stringify(S))),null,2)],{type:"application/json"});const url=URL.createObjectURL(blob);const a=document.createElement("a");a.href=url;a.download="meow-test-"+ld()+".json";document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);showBackup()}
+function showBackup(){$('bk').value=JSON.stringify(normalizeState(JSON.parse(JSON.stringify(S))),null,2);$('bk').focus();$('bk').select();toast('備份已生成，請複製並保存')}
 function csvCell(v){let s=String(v??'');if(/^[\s\u0000-\u001f]*[=+\-@]/.test(s))s="'"+s;return '"'+s.replace(/"/g,'""')+'"'}
 function showCSV(){
  const rows=[['日期','類型','組別','付款人','分類層級','金額','備註'],...S.tx.map(t=>[t.date,t.type==='expense'?'支出':'收入',t.group,t.payer||'',catPath(t),t.amount,t.note])];
@@ -409,11 +1775,23 @@ function importBackup(){
  try{const imported=normalizeState(JSON.parse($('bk').value));if(!confirm('匯入會覆蓋現有所有資料，建議先備份。確定匯入？'))return;const old=S;S=imported;if(!save()){S=old;return}resetForm();U.cat=null;toast('匯入成功');render()}
  catch(e){toast('匯入失敗：'+(e.message||'JSON 格式不正確'),true)}
 }
-function resetAll(){if(!confirm('確定要重置所有數據並恢復範例數據？此操作不能復原，請先備份。'))return;const old=S;S=defaults();if(!save()){S=old;return}resetForm();U.cat=null;U.type='expense';U.group='共同';U.bGroup='共同';U.rGroup='合計';toast('已恢復範例數據');render()}
+// November cutover helper: pure transform only. No UI entry point and no automatic cloud write.
+// Do not execute on a live household until a verified backup and explicit cutover approval.
+function buildFreshStartState(source){
+ const clean=normalizeState(JSON.parse(JSON.stringify(source)));
+ clean.tx=[];
+ clean.repayments=[];
+ clean.recurring=[];
+ clean.planned=[];
+ return clean;
+}
+function resetAll(){if(!confirm('確定要清空共用帳本，並重置分類及預算？你的存錢筒不會重置；已連結的共用交易可能需要核對。此操作不能復原，請先備份。'))return;const old=S;S=defaults();if(!save()){S=old;return}resetForm();U.cat=null;U.type='expense';U.group=myRole;U.bGroup='共同';U.rGroup='合計';toast('共用帳本已重置');render()}
 $('tx-date').value=ld();
+loadMyRole();
 render();
+// Production: initialize authentication against the production Supabase project.
 initCloud();
 </script>
-<script>if ('serviceWorker' in navigator && location.protocol.startsWith('http')) { window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(err => console.warn('Service worker registration failed', err))); }</script>
+<script>if ('serviceWorker' in navigator && location.protocol==='https:') { window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js', {updateViaCache:'none'}).then(reg => reg.update()).catch(err => console.warn('Service worker registration failed', err))); }</script>
 </body>
 </html>
